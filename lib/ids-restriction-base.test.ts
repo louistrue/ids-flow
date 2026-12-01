@@ -27,6 +27,10 @@ function bases(xml: string): string[] {
   return [...xml.matchAll(/<xs:restriction base="([^"]+)"/g)].map(m => m[1])
 }
 
+function enumValues(xml: string): string[] {
+  return [...xml.matchAll(/<xs:enumeration value="([^"]+)"/g)].map(m => m[1])
+}
+
 function property(dataType: string, restriction: string): string {
   return `<ids:property dataType="${dataType}">
     <ids:propertySet><ids:simpleValue>Pset_Custom</ids:simpleValue></ids:propertySet>
@@ -90,7 +94,7 @@ test("a numeric imported base survives a string data type", () => {
 
 test("integer value lists sort numerically", () => {
   const xml = reexport(property("IFCINTEGER", enumeration("xs:integer", [10, 2, 1])))
-  assert.deepEqual([...xml.matchAll(/<xs:enumeration value="(\d+)"/g)].map(m => m[1]), ["1", "2", "10"])
+  assert.deepEqual(enumValues(xml), ["1", "2", "10"])
 })
 
 test("date value lists take xs:date only when every value is a date", () => {
@@ -109,5 +113,10 @@ test("bounds without a numeric base export as xs:double", () => {
 
 test("INF and NaN sort deterministically", () => {
   const xml = reexport(property("IFCREAL", enumeration("xs:double", [5, "INF", 1, "NaN", "-INF", 3])))
-  assert.deepEqual([...xml.matchAll(/<xs:enumeration value="([^"]+)"/g)].map(m => m[1]), ["-INF", "1", "3", "5", "INF", "NaN"])
+  assert.deepEqual(enumValues(xml), ["-INF", "1", "3", "5", "INF", "NaN"])
+})
+
+test("bounds never use a boolean base", () => {
+  const bounds = `<xs:restriction base="xs:string"><xs:minInclusive value="0"/><xs:maxInclusive value="1"/></xs:restriction>`
+  assert.deepEqual(bases(reexport(property("IFCBOOLEAN", bounds))), ["xs:double"])
 })
