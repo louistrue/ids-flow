@@ -1,8 +1,5 @@
 // IFC Schema definitions and validation with lazy loading
 
-import simpleTypesIfc2x3 from "./generated/ifc-schema/simple-types-ifc2x3.json"
-import simpleTypesIfc4x3 from "./generated/ifc-schema/simple-types-ifc4x3_add2.json"
-
 // Browser-compatible imports
 const isServer = typeof window === 'undefined'
 
@@ -200,19 +197,6 @@ export function validateProperty(propertySetName: string, propertyName: string):
   // Validation now happens asynchronously with loaded data
   // For synchronous validation, accept all properties
   return true
-}
-
-// XSD restriction base per IFC data type (IFCINTEGER -> xs:integer, measures -> xs:double),
-// bundled so the synchronous IDS exporter can use it. Bases agree across schema versions;
-// IFC4's only extra type, IFCVALUE, has no base.
-const XSD_BASE_BY_DATA_TYPE = new Map(
-  [...simpleTypesIfc2x3, ...simpleTypesIfc4x3]
-    .filter(type => type.baseType)
-    .map(type => [type.name, type.baseType]),
-)
-
-export function xsdBaseFor(dataType: string): string | undefined {
-  return XSD_BASE_BY_DATA_TYPE.get(dataType.toUpperCase())
 }
 
 // Data type validation cache - populated from generated schema.

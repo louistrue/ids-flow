@@ -1,6 +1,7 @@
 import { create } from "xmlbuilder2"
 import type { GraphNode, GraphEdge, Cardinality, IdsMetadata, RestrictionNodeData } from "./graph-types"
-import { normalizePropertyName, xsdBaseFor } from "./ifc-schema"
+import { normalizePropertyName } from "./ifc-schema"
+import { xsdBaseFor } from "./xsd-base"
 
 export interface ConvertOptions {
   pretty?: boolean
@@ -521,13 +522,12 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
 }
 
 // Lexical forms for the XSD bases whose literals we can check; other bases are trusted.
-const XSD_LEXICAL: Record<string, RegExp> = {
-  "xs:integer": /^[+-]?\d+$/,
-  "xs:double": /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/,
-  "xs:decimal": /^[+-]?(\d+(\.\d*)?|\.\d+)$/,
-  "xs:boolean": /^(true|false|1|0)$/,
+const XSD_LEXICAL: Record<string, { pattern: RegExp; numeric?: boolean }> = {
+  "xs:integer": { pattern: /^[+-]?\d+$/, numeric: true },
+  "xs:double": { pattern: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/, numeric: true },
+  "xs:decimal": { pattern: /^[+-]?(\d+(\.\d*)?|\.\d+)$/, numeric: true },
+  "xs:boolean": { pattern: /^(true|false|1|0)$/ },
 }
-const NUMERIC_BASES = new Set(["xs:integer", "xs:double", "xs:decimal"])
 
 // Enumeration and bounds take the base of the property's data type, so an IFCINTEGER
 // value list exports as xs:integer; without one they keep the imported base. A base is
@@ -540,7 +540,7 @@ function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
     null
   if (!literals) return "xs:string"
   const fits = (base?: string) =>
-    !!base && base !== "xs:string" && literals.every(v => XSD_LEXICAL[base]?.test(v.trim()) ?? true)
+    !!base && base !== "xs:string" && literals.every(v => XSD_LEXICAL[base]?.pattern.test(v.trim()) ?? true)
   return [dataType && xsdBaseFor(dataType), data.base].find(fits) || "xs:string"
 }
 
@@ -554,9 +554,7 @@ function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: s
     case "enumeration":
       if (data.values && data.values.length > 0) {
         // Sort for consistent output
-        const sortedValues = NUMERIC_BASES.has(base)
-          ? [...data.values].sort((a, b) => Number(a) - Number(b))
-          : [...data.values].sort()
+        const sortedValues = [...data.values].sort(XSD_LEXICAL[base]?.numeric ? (a, b) => Number(a) - Number(b) : undefined)
         sortedValues.forEach((v: string) => {
           r.ele("xs:enumeration", { value: String(v) })
         })

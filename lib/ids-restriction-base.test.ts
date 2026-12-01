@@ -35,8 +35,15 @@ function property(dataType: string, restriction: string): string {
   </ids:property>`
 }
 
-const enumeration = (base: string) =>
-  `<xs:restriction base="${base}">${[1, 2, 3, 4, 5].map(v => `<xs:enumeration value="${v}"/>`).join("")}</xs:restriction>`
+function attribute(restriction: string): string {
+  return `<ids:attribute>
+    <ids:name><ids:simpleValue>Name</ids:simpleValue></ids:name>
+    <ids:value>${restriction}</ids:value>
+  </ids:attribute>`
+}
+
+const enumeration = (base: string, values: unknown[] = [1, 2, 3, 4, 5]) =>
+  `<xs:restriction base="${base}">${values.map(v => `<xs:enumeration value="${v}"/>`).join("")}</xs:restriction>`
 
 test("an IFCINTEGER value list exports as xs:integer, even when it was saved as xs:string", () => {
   assert.deepEqual(bases(reexport(property("IFCINTEGER", enumeration("xs:string")))), ["xs:integer"])
@@ -58,11 +65,7 @@ test("length restrictions stay xs:string whatever the data type", () => {
 })
 
 test("a restriction without a data type keeps the base it was imported with", () => {
-  const attribute = `<ids:attribute>
-    <ids:name><ids:simpleValue>Name</ids:simpleValue></ids:name>
-    <ids:value>${enumeration("xs:integer")}</ids:value>
-  </ids:attribute>`
-  assert.deepEqual(bases(reexport(attribute)), ["xs:integer"])
+  assert.deepEqual(bases(reexport(attribute(enumeration("xs:integer")))), ["xs:integer"])
 })
 
 test("a label value list stays xs:string", () => {
@@ -70,15 +73,11 @@ test("a label value list stays xs:string", () => {
 })
 
 test("a typed base is dropped when a value does not fit it", () => {
-  const values = `<xs:restriction base="xs:string"><xs:enumeration value="TRUE"/><xs:enumeration value="FALSE"/></xs:restriction>`
-  assert.deepEqual(bases(reexport(property("IFCBOOLEAN", values))), ["xs:string"])
+  assert.deepEqual(bases(reexport(property("IFCBOOLEAN", enumeration("xs:string", ["TRUE", "FALSE"])))), ["xs:string"])
 })
 
 test("an imported base is dropped once the values no longer fit it", () => {
-  const { nodes, edges } = convertIdsXmlToGraph(ids(`<ids:attribute>
-    <ids:name><ids:simpleValue>Name</ids:simpleValue></ids:name>
-    <ids:value>${enumeration("xs:integer")}</ids:value>
-  </ids:attribute>`))
+  const { nodes, edges } = convertIdsXmlToGraph(ids(attribute(enumeration("xs:integer"))))
   const restriction = nodes.find(n => n.type === "restriction")!
   ;(restriction.data as { values: string[] }).values = ["Wall", "Slab"]
   assert.deepEqual(bases(convertGraphToIdsXml(nodes, edges)), ["xs:string"])
@@ -90,7 +89,6 @@ test("a numeric imported base survives a string data type", () => {
 })
 
 test("integer value lists sort numerically", () => {
-  const values = `<xs:restriction base="xs:integer">${[10, 2, 1].map(v => `<xs:enumeration value="${v}"/>`).join("")}</xs:restriction>`
-  const xml = reexport(property("IFCINTEGER", values))
+  const xml = reexport(property("IFCINTEGER", enumeration("xs:integer", [10, 2, 1])))
   assert.deepEqual([...xml.matchAll(/<xs:enumeration value="(\d+)"/g)].map(m => m[1]), ["1", "2", "10"])
 })
