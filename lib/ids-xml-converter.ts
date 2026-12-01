@@ -1,16 +1,6 @@
 import { create } from "xmlbuilder2"
 import type { GraphNode, GraphEdge, Cardinality, IdsMetadata, RestrictionNodeData } from "./graph-types"
-import { normalizePropertyName } from "./ifc-schema"
-import simpleTypesIfc2x3 from "./generated/ifc-schema/simple-types-ifc2x3.json"
-import simpleTypesIfc4x3 from "./generated/ifc-schema/simple-types-ifc4x3_add2.json"
-
-// XSD restriction base per IFC data type (IFCINTEGER -> xs:integer, measures -> xs:double).
-// Bases agree across schema versions, and IFC4 adds no data type that 2X3 and 4X3 lack.
-const XSD_BASE_BY_DATA_TYPE = new Map(
-  [...simpleTypesIfc2x3, ...simpleTypesIfc4x3]
-    .filter(type => type.baseType)
-    .map(type => [type.name, type.baseType]),
-)
+import { normalizePropertyName, xsdBaseFor } from "./ifc-schema"
 
 export interface ConvertOptions {
   pretty?: boolean
@@ -531,13 +521,11 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
 }
 
 // Enumeration and bounds take the base of the property's data type, so an IFCINTEGER
-// value list exports as xs:integer. Pattern and length facets only apply to strings.
+// value list exports as xs:integer; without one they keep the imported base.
+// Pattern and length facets only apply to strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
-  if (data.restrictionType === "enumeration" || data.restrictionType === "bounds") {
-    const typed = dataType && XSD_BASE_BY_DATA_TYPE.get(dataType.toUpperCase())
-    if (typed) return typed
-  }
-  return data.base || "xs:string"
+  if (data.restrictionType !== "enumeration" && data.restrictionType !== "bounds") return "xs:string"
+  return (dataType && xsdBaseFor(dataType)) || data.base || "xs:string"
 }
 
 function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: string) {

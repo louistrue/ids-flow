@@ -47,10 +47,14 @@ test("bounds on a measure take the measure's base", () => {
   assert.deepEqual(bases(reexport(property("IFCLENGTHMEASURE", bounds))), ["xs:double"])
 })
 
-test("pattern and length restrictions stay xs:string whatever the data type", () => {
-  const pattern = `<xs:restriction base="xs:string"><xs:pattern value="[0-9]+"/></xs:restriction>`
+test("pattern restrictions stay xs:string whatever the data type", () => {
+  const pattern = `<xs:restriction base="xs:integer"><xs:pattern value="[0-9]+"/></xs:restriction>`
+  assert.deepEqual(bases(reexport(property("IFCINTEGER", pattern))), ["xs:string"])
+})
+
+test("length restrictions stay xs:string whatever the data type", () => {
   const length = `<xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction>`
-  assert.deepEqual(bases(reexport(property("IFCINTEGER", pattern) + property("IFCINTEGER", length))), ["xs:string", "xs:string"])
+  assert.deepEqual(bases(reexport(property("IFCINTEGER", length))), ["xs:string"])
 })
 
 test("a restriction without a data type keeps the base it was imported with", () => {
