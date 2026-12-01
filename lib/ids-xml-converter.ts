@@ -520,24 +520,43 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
   idsSimple(entity, "ids:name", data.entity.toUpperCase())
 }
 
+// Lexical forms for the XSD bases whose literals we can check; other bases are trusted.
+const XSD_LEXICAL: Record<string, RegExp> = {
+  "xs:integer": /^[+-]?\d+$/,
+  "xs:double": /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/,
+  "xs:decimal": /^[+-]?(\d+(\.\d*)?|\.\d+)$/,
+  "xs:boolean": /^(true|false|1|0)$/,
+}
+const NUMERIC_BASES = new Set(["xs:integer", "xs:double", "xs:decimal"])
+
 // Enumeration and bounds take the base of the property's data type, so an IFCINTEGER
-// value list exports as xs:integer; without one they keep the imported base.
+// value list exports as xs:integer; without one they keep the imported base. A base is
+// used only if every literal is valid under it, otherwise xs:string keeps the file valid.
 // Pattern and length facets only apply to strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
-  if (data.restrictionType !== "enumeration" && data.restrictionType !== "bounds") return "xs:string"
-  return (dataType && xsdBaseFor(dataType)) || data.base || "xs:string"
+  const literals =
+    data.restrictionType === "enumeration" ? data.values ?? [] :
+    data.restrictionType === "bounds" ? [data.minValue, data.maxValue].filter((v): v is string => !!v) :
+    null
+  if (!literals) return "xs:string"
+  const fits = (base?: string) =>
+    !!base && base !== "xs:string" && literals.every(v => XSD_LEXICAL[base]?.test(v.trim()) ?? true)
+  return [dataType && xsdBaseFor(dataType), data.base].find(fits) || "xs:string"
 }
 
 function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: string) {
   const data = restriction.data as RestrictionNodeData
+  const base = restrictionBase(data, dataType)
   // parent is already the ids:value element, so add xs:restriction directly to it
-  const r = parent.ele("xs:restriction", { base: restrictionBase(data, dataType) })
+  const r = parent.ele("xs:restriction", { base })
 
   switch (data.restrictionType) {
     case "enumeration":
       if (data.values && data.values.length > 0) {
         // Sort for consistent output
-        const sortedValues = [...data.values].sort()
+        const sortedValues = NUMERIC_BASES.has(base)
+          ? [...data.values].sort((a, b) => Number(a) - Number(b))
+          : [...data.values].sort()
         sortedValues.forEach((v: string) => {
           r.ele("xs:enumeration", { value: String(v) })
         })
