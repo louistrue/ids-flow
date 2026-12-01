@@ -1,6 +1,7 @@
 import { create } from "xmlbuilder2"
-import type { GraphNode, GraphEdge, Cardinality, IdsMetadata } from "./graph-types"
+import type { GraphNode, GraphEdge, Cardinality, IdsMetadata, RestrictionNodeData } from "./graph-types"
 import { normalizePropertyName } from "./ifc-schema"
+import { xsdBaseFor } from "./xsd-base"
 
 export interface ConvertOptions {
   pretty?: boolean
@@ -353,7 +354,7 @@ function buildPropertyFacet(node: GraphNode, parent: any, cardinality?: string, 
       if (restrictionNode && restrictionNode.type === 'restriction') {
         // Create value element with restriction
         const valueElement = prop.ele("ids:value")
-        buildValueRestriction(valueElement, restrictionNode)
+        buildValueRestriction(valueElement, restrictionNode, data.dataType)
       } else if (data.value) {
         // Simple value constraint
         idsSimple(prop, "ids:value", data.value)
@@ -520,17 +521,50 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
   idsSimple(entity, "ids:name", data.entity.toUpperCase())
 }
 
-// Restriction handling (for future enhancement)
-function buildValueRestriction(parent: any, restriction: GraphNode) {
-  const data = restriction.data as any
+// The non-string XSD bases a restriction may carry, all numeric, with their lexical forms.
+// Any other base falls back to xs:string, which every literal satisfies: dates, and
+// xs:boolean, which takes no enumeration or bounds facet.
+const NUMERIC_LEXICAL = new Map<string, RegExp>([
+  ["xs:integer", /^[+-]?\d+$/],
+  ["xs:double", /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|-?INF|NaN)$/],
+  ["xs:decimal", /^[+-]?(\d+(\.\d*)?|\.\d+)$/],
+])
+
+// xs:double literal as a number, with INF spelled the XSD way and NaN sorted with INF.
+function xsdNumber(literal: string): number {
+  const n = Number(literal.trim().replace(/^(-?)INF$/, "$1Infinity"))
+  return Number.isNaN(n) ? Infinity : n
+}
+
+// A known data type decides the base, so an IFCINTEGER value list exports as xs:integer
+// and an IFCLABEL one as xs:string. Without one, the imported base is kept, and bounds
+// fall back to xs:double. A base is used only if every literal is valid under it;
+// otherwise xs:string.
+// Pattern and length facets only apply to strings.
+function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
+  const isBounds = data.restrictionType === "bounds"
+  if (!isBounds && data.restrictionType !== "enumeration") return "xs:string"
+  const literals = isBounds ? [data.minValue, data.maxValue].filter((v): v is string => !!v) : data.values ?? []
+  const typed = dataType ? xsdBaseFor(dataType) : undefined
+  const candidates = typed ? [typed] : [data.base, isBounds ? "xs:double" : undefined]
+  const fits = (base?: string) => {
+    const pattern = base ? NUMERIC_LEXICAL.get(base) : undefined
+    return !!pattern && literals.every(v => pattern.test(v.trim()))
+  }
+  return candidates.find(fits) || "xs:string"
+}
+
+function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: string) {
+  const data = restriction.data as RestrictionNodeData
+  const base = restrictionBase(data, dataType)
   // parent is already the ids:value element, so add xs:restriction directly to it
-  const r = parent.ele("xs:restriction", { base: "xs:string" })
+  const r = parent.ele("xs:restriction", { base })
 
   switch (data.restrictionType) {
     case "enumeration":
       if (data.values && data.values.length > 0) {
         // Sort for consistent output
-        const sortedValues = [...data.values].sort()
+        const sortedValues = [...data.values].sort(NUMERIC_LEXICAL.has(base) ? (a, b) => xsdNumber(a) - xsdNumber(b) || (a < b ? -1 : a > b ? 1 : 0) : undefined)
         sortedValues.forEach((v: string) => {
           r.ele("xs:enumeration", { value: String(v) })
         })
