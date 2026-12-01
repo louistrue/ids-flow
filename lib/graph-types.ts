@@ -92,6 +92,7 @@ export interface PartOfNodeData {
 
 export interface RestrictionNodeData {
   restrictionType: "enumeration" | "pattern" | "bounds" | "length"
+  base?: string  // xs:restriction base from an imported IDS, kept for re-export
   values?: string[]
   pattern?: string
   minValue?: string

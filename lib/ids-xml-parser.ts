@@ -566,7 +566,8 @@ function parseValueNode(node: any): { simpleValue?: string; restriction?: Restri
   if (restriction) {
     const parsedRestriction = parseRestriction(restriction)
     if (parsedRestriction) {
-      return { restriction: parsedRestriction }
+      const base = typeof restriction.base === "string" ? restriction.base.trim() : ""
+      return { restriction: base ? { ...parsedRestriction, base } : parsedRestriction }
     }
   }
 
