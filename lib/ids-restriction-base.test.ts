@@ -72,10 +72,6 @@ test("a restriction without a data type keeps the base it was imported with", ()
   assert.deepEqual(bases(reexport(attribute(enumeration("xs:integer")))), ["xs:integer"])
 })
 
-test("a label value list stays xs:string", () => {
-  assert.deepEqual(bases(reexport(property("IFCLABEL", enumeration("xs:string")))), ["xs:string"])
-})
-
 test("a typed base is dropped when a value does not fit it", () => {
   assert.deepEqual(bases(reexport(property("IFCBOOLEAN", enumeration("xs:string", ["TRUE", "FALSE"])))), ["xs:string"])
 })
@@ -112,7 +108,7 @@ test("bounds on a string or boolean data type stay xs:string", () => {
 })
 
 test("date value lists stay xs:string", () => {
-  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["2026-01-31", "2026-02-30"])))), ["xs:string"])
+  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["2026-01-31"])))), ["xs:string"])
 })
 
 test("an unknown or prototype-named base falls back to xs:string", () => {

@@ -521,8 +521,9 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
   idsSimple(entity, "ids:name", data.entity.toUpperCase())
 }
 
-// Lexical forms of the XSD bases a restriction may carry, and whether bounds apply to
-// them. Any other base (dates included) falls back to xs:string, which every literal satisfies.
+// Lexical forms of the XSD bases a restriction may carry, and which are numeric (bounds
+// need one; value lists on them sort numerically). Any other base, dates included, falls
+// back to xs:string, which every literal satisfies.
 const XSD_LEXICAL = new Map<string, { pattern: RegExp; numeric?: boolean }>([
   ["xs:integer", { pattern: /^[+-]?\d+$/, numeric: true }],
   ["xs:double", { pattern: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|-?INF|NaN)$/, numeric: true }],
@@ -537,15 +538,16 @@ function xsdNumber(literal: string): number {
 }
 
 // A known data type decides the base, so an IFCINTEGER value list exports as xs:integer
-// and an IFCLABEL one as xs:string. Without one, the imported base is kept, and bounds
-// fall back to xs:double. A base is used only if every literal is valid under it, and
-// bounds only on a numeric base. Pattern and length facets only apply to strings.
+// and an IFCLABEL one as xs:string (dataType and base must agree). Without one, the
+// imported base is kept, and bounds fall back to xs:double. A base is used only if every
+// literal is valid under it, and for bounds only if numeric; otherwise xs:string.
+// Pattern and length facets only apply to strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
   const isBounds = data.restrictionType === "bounds"
   if (!isBounds && data.restrictionType !== "enumeration") return "xs:string"
   const literals = isBounds ? [data.minValue, data.maxValue].filter((v): v is string => !!v) : data.values ?? []
   const typed = dataType ? xsdBaseFor(dataType) : undefined
-  const candidates = typed ? [typed] : isBounds ? [data.base, "xs:double"] : [data.base]
+  const candidates = typed ? [typed] : [data.base, isBounds ? "xs:double" : undefined]
   const fits = (base?: string) => {
     const form = base ? XSD_LEXICAL.get(base) : undefined
     return !!form && (!isBounds || !!form.numeric) && literals.every(v => form.pattern.test(v.trim()))
