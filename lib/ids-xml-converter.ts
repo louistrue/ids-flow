@@ -537,9 +537,9 @@ function xsdNumber(literal: string): number {
 }
 
 // A known data type decides the base, so an IFCINTEGER value list exports as xs:integer
-// and an IFCLABEL one as xs:string (dataType and base must agree). Without one, the
-// imported base is kept, and bounds fall back to xs:double. A base is used only if every
-// literal is valid under it; otherwise xs:string.
+// and an IFCLABEL one as xs:string. Without one, the imported base is kept, and bounds
+// fall back to xs:double. A base is used only if every literal is valid under it;
+// otherwise xs:string.
 // Pattern and length facets only apply to strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
   const isBounds = data.restrictionType === "bounds"
