@@ -92,3 +92,22 @@ test("integer value lists sort numerically", () => {
   const xml = reexport(property("IFCINTEGER", enumeration("xs:integer", [10, 2, 1])))
   assert.deepEqual([...xml.matchAll(/<xs:enumeration value="(\d+)"/g)].map(m => m[1]), ["1", "2", "10"])
 })
+
+test("date value lists take xs:date only when every value is a date", () => {
+  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["2026-01-31", "2026-12-01"])))), ["xs:date"])
+  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["Q1 2024", "tbd"])))), ["xs:string"])
+})
+
+test("a string data type overrides an imported numeric base on a value list", () => {
+  assert.deepEqual(bases(reexport(property("IFCLABEL", enumeration("xs:integer", [1, 2])))), ["xs:string"])
+})
+
+test("bounds without a numeric base export as xs:double", () => {
+  const bounds = `<xs:restriction base="xs:string"><xs:minInclusive value="0"/><xs:maxInclusive value="10"/></xs:restriction>`
+  assert.deepEqual(bases(reexport(attribute(bounds))), ["xs:double"])
+})
+
+test("INF and NaN sort deterministically", () => {
+  const xml = reexport(property("IFCREAL", enumeration("xs:double", [5, "INF", 1, "NaN", "-INF", 3])))
+  assert.deepEqual([...xml.matchAll(/<xs:enumeration value="([^"]+)"/g)].map(m => m[1]), ["-INF", "1", "3", "5", "INF", "NaN"])
+})

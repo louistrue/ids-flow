@@ -521,27 +521,47 @@ function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, in
   idsSimple(entity, "ids:name", data.entity.toUpperCase())
 }
 
-// Lexical forms for the XSD bases whose literals we can check; other bases are trusted.
+// Lexical forms of the XSD bases a restriction may carry. Any other base falls back to
+// xs:string, which every literal satisfies.
+const TZ = "(Z|[+-]\\d{2}:\\d{2})?"
 const XSD_LEXICAL: Record<string, { pattern: RegExp; numeric?: boolean }> = {
   "xs:integer": { pattern: /^[+-]?\d+$/, numeric: true },
   "xs:double": { pattern: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/, numeric: true },
   "xs:decimal": { pattern: /^[+-]?(\d+(\.\d*)?|\.\d+)$/, numeric: true },
   "xs:boolean": { pattern: /^(true|false|1|0)$/ },
+  "xs:date": { pattern: new RegExp(`^-?\\d{4,}-\\d{2}-\\d{2}${TZ}$`) },
+  "xs:dateTime": { pattern: new RegExp(`^-?\\d{4,}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?${TZ}$`) },
+  "xs:time": { pattern: new RegExp(`^\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?${TZ}$`) },
+  "xs:duration": { pattern: /^-?P(?=\d|T\d)(\d+Y)?(\d+M)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/ },
 }
 
-// Enumeration and bounds take the base of the property's data type, so an IFCINTEGER
-// value list exports as xs:integer; without one they keep the imported base. A base is
-// used only if every literal is valid under it, otherwise xs:string keeps the file valid.
+// xs:double literal as a number, with INF spelled the XSD way and NaN sorted with +INF.
+function xsdNumber(literal: string): number {
+  const v = literal.trim().replace(/^([+-]?)INF$/, "$1Infinity")
+  const n = Number(v)
+  return Number.isNaN(n) ? Infinity : n
+}
+
+// A known data type decides an enumeration's base, so an IFCINTEGER value list exports as
+// xs:integer and an IFCLABEL one as xs:string. Bounds need an ordered base: they keep a
+// numeric imported base on a string data type and otherwise fall back to xs:double.
+// A base is used only if every literal is valid under it, so the file stays valid.
 // Pattern and length facets only apply to strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
-  const literals =
-    data.restrictionType === "enumeration" ? data.values ?? [] :
-    data.restrictionType === "bounds" ? [data.minValue, data.maxValue].filter((v): v is string => !!v) :
-    null
-  if (!literals) return "xs:string"
-  const fits = (base?: string) =>
-    !!base && base !== "xs:string" && literals.every(v => XSD_LEXICAL[base]?.pattern.test(v.trim()) ?? true)
-  return [dataType && xsdBaseFor(dataType), data.base].find(fits) || "xs:string"
+  const typed = dataType ? xsdBaseFor(dataType) : undefined
+  let literals: string[]
+  let candidates: (string | undefined)[]
+  if (data.restrictionType === "enumeration") {
+    literals = data.values ?? []
+    candidates = typed ? [typed] : [data.base]
+  } else if (data.restrictionType === "bounds") {
+    literals = [data.minValue, data.maxValue].filter((v): v is string => !!v)
+    candidates = typed && typed !== "xs:string" ? [typed, "xs:double"] : [data.base, "xs:double"]
+  } else {
+    return "xs:string"
+  }
+  const fits = (base?: string) => !!base && !!XSD_LEXICAL[base] && literals.every(v => XSD_LEXICAL[base].pattern.test(v.trim()))
+  return candidates.find(fits) || "xs:string"
 }
 
 function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: string) {
@@ -554,7 +574,7 @@ function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: s
     case "enumeration":
       if (data.values && data.values.length > 0) {
         // Sort for consistent output
-        const sortedValues = [...data.values].sort(XSD_LEXICAL[base]?.numeric ? (a, b) => Number(a) - Number(b) : undefined)
+        const sortedValues = [...data.values].sort(XSD_LEXICAL[base]?.numeric ? (a, b) => xsdNumber(a) - xsdNumber(b) || a.localeCompare(b) : undefined)
         sortedValues.forEach((v: string) => {
           r.ele("xs:enumeration", { value: String(v) })
         })
