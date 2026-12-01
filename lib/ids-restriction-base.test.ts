@@ -87,19 +87,9 @@ test("an imported base is dropped once the values no longer fit it", () => {
   assert.deepEqual(bases(convertGraphToIdsXml(nodes, edges)), ["xs:string"])
 })
 
-test("a numeric imported base survives a string data type", () => {
-  const bounds = `<xs:restriction base="xs:double"><xs:minInclusive value="0"/></xs:restriction>`
-  assert.deepEqual(bases(reexport(property("IFCLABEL", bounds))), ["xs:double"])
-})
-
 test("integer value lists sort numerically", () => {
   const xml = reexport(property("IFCINTEGER", enumeration("xs:integer", [10, 2, 1])))
   assert.deepEqual(enumValues(xml), ["1", "2", "10"])
-})
-
-test("date value lists take xs:date only when every value is a date", () => {
-  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["2026-01-31", "2026-12-01"])))), ["xs:date"])
-  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["Q1 2024", "tbd"])))), ["xs:string"])
 })
 
 test("a string data type overrides an imported numeric base on a value list", () => {
@@ -116,7 +106,19 @@ test("INF and NaN sort deterministically", () => {
   assert.deepEqual(enumValues(xml), ["-INF", "1", "3", "5", "INF", "NaN"])
 })
 
-test("bounds never use a boolean base", () => {
-  const bounds = `<xs:restriction base="xs:string"><xs:minInclusive value="0"/><xs:maxInclusive value="1"/></xs:restriction>`
-  assert.deepEqual(bases(reexport(property("IFCBOOLEAN", bounds))), ["xs:double"])
+test("bounds on a string or boolean data type stay xs:string", () => {
+  const bounds = `<xs:restriction base="xs:double"><xs:minInclusive value="0"/><xs:maxInclusive value="1"/></xs:restriction>`
+  assert.deepEqual(bases(reexport(property("IFCLABEL", bounds) + property("IFCBOOLEAN", bounds))), ["xs:string", "xs:string"])
+})
+
+test("date value lists stay xs:string", () => {
+  assert.deepEqual(bases(reexport(property("IFCDATE", enumeration("xs:string", ["2026-01-31", "2026-02-30"])))), ["xs:string"])
+})
+
+test("an unknown or prototype-named base falls back to xs:string", () => {
+  assert.deepEqual(bases(reexport(attribute(enumeration("toString", ["a"])) + attribute(enumeration("xs:anyURI", ["a"])))), ["xs:string", "xs:string"])
+})
+
+test("+INF is not an xs:double literal", () => {
+  assert.deepEqual(bases(reexport(property("IFCREAL", enumeration("xs:double", ["+INF", 1])))), ["xs:string"])
 })
