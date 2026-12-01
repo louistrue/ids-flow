@@ -118,3 +118,7 @@ test("an unknown or prototype-named base falls back to xs:string", () => {
 test("+INF is not an xs:double literal", () => {
   assert.deepEqual(bases(reexport(property("IFCREAL", enumeration("xs:double", ["+INF", 1])))), ["xs:string"])
 })
+
+test("boolean value lists stay xs:string, since xs:boolean takes no enumeration", () => {
+  assert.deepEqual(bases(reexport(property("IFCBOOLEAN", enumeration("xs:boolean", ["true", "false"])))), ["xs:string"])
+})
