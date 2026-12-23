@@ -5,7 +5,7 @@ import { ReactFlow, Background, BackgroundVariant, Controls, MiniMap, useNodesSt
 import { Map as MapIcon } from "lucide-react"
 import type { GraphNode, GraphEdge } from "@/lib/graph-types"
 import type { ArrangeMode } from "@/lib/node-layout"
-import { getEntityContext, isInRequirementsSection } from "@/lib/graph-utils"
+import { formatEntityNames, getEntityContext, isInRequirementsSection } from "@/lib/graph-utils"
 import { SpecificationNode } from "./nodes/specification-node"
 import { EntityNode } from "./nodes/entity-node"
 import { PropertyNode } from "./nodes/property-node"
@@ -135,7 +135,7 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
         position: node.position,
         data: {
           ...node.data,
-          entityContext: entityContext.entityName,
+          entityContext: formatEntityNames(entityContext.entityNames),
           isInRequirements: inRequirements,
           hasRestriction,
           // Spec node consumes this to decide which side of the card its

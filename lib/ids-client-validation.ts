@@ -1,4 +1,6 @@
-import type { GraphNode, GraphEdge } from './graph-types'
+import type { EntityNodeData, GraphNode, GraphEdge } from './graph-types'
+import { getEntityNames, getSectionFacets, mergeEntityFacets } from './spec-facets'
+import { ENTITY_CONFLICT_HINT } from './ids-xml-converter'
 import { validateDataType, isPropertyDataTypeValid, getAllSimpleTypes, ensurePropertyDataTypeCache, type IFCVersion } from './ifc-schema'
 
 // Which kind of check produced an issue, so the report can keep them separate
@@ -85,6 +87,22 @@ export async function validateGraphClientSide(
             }
         }
 
+        // The IDS manual requires a data type as soon as the value is constrained:
+        // checkers need it to compare the value. The XSD alone does not enforce this.
+        const hasRestriction = edges.some(edge =>
+            edge.source === node.id && nodes.some(n => n.id === edge.target && n.type === 'restriction')
+        )
+        if (!data.dataType && (data.value || hasRestriction)) {
+            issues.push({
+                severity: 'error',
+                category: 'ids-schema',
+                message: `Property "${data.baseName || 'unnamed'}" has a value but no data type. IDS requires a data type when a value is set.`,
+                nodeId: node.id,
+                nodeType: 'property',
+                field: 'dataType',
+            })
+        }
+
         // Compare the data type against the standard IFC pset template for this
         // property. This is a RECOMMENDATION, not an error: the IDS spec only
         // requires a valid datatype, not the template's exact one (issues
@@ -132,8 +150,11 @@ export async function validateGraphClientSide(
     // Validate entity nodes
     const entityNodes = nodes.filter(node => node.type === 'entity')
     for (const node of entityNodes) {
-        const data = node.data as any
-        if (!data.name) {
+        const data = node.data as Partial<EntityNodeData>
+        const restricted = edges.some(edge =>
+            edge.source === node.id && nodes.some(n => n.id === edge.target && n.type === 'restriction')
+        )
+        if (!restricted && getEntityNames(data).length === 0) {
             issues.push({
                 severity: 'error',
                 category: 'ids-schema',
@@ -149,31 +170,28 @@ export async function validateGraphClientSide(
     // "match any classification (any system)" and is emitted as an XSD-valid
     // pattern restriction `.+` by the XML converter. No warning needed.
 
-    // Validate that specifications have applicability
+    // Applicability needs no entity, and an empty one matches every element.
+    // Several entities are fine as long as they fit into one entity facet.
     for (const specNode of specNodes) {
-        const applicabilityEdges = edges.filter(
-            edge => edge.target === specNode.id && edge.targetHandle === 'applicability'
-        )
-
-        // Skip validation for completely empty applicability (intentional wildcard pattern)
-        // Only validate if there are some applicability facets but missing entity
-        if (applicabilityEdges.length > 0) {
-            // Check if applicability has at least one entity
-            const applicabilityNodeIds = applicabilityEdges.map(e => e.source)
-            const hasEntity = applicabilityNodeIds.some(id =>
-                nodes.find(n => n.id === id && n.type === 'entity')
-            )
-            if (!hasEntity) {
-                issues.push({
-                    severity: 'warning',
-                    category: 'recommendation',
-                    message: `Specification "${(specNode.data as any).name || 'unnamed'}" applicability should include at least one entity`,
-                    nodeId: specNode.id,
-                    nodeType: 'spec',
-                })
-            }
+        const name = (specNode.data as any).name || 'unnamed'
+        if (mergeEntityFacets(getSectionFacets(nodes, edges, specNode.id, 'applicability')).length > 1) {
+            issues.push({
+                severity: 'error',
+                category: 'ids-schema',
+                message: `Specification "${name}" combines entities in its applicability that do not fit into one IDS entity facet. ${ENTITY_CONFLICT_HINT}`,
+                nodeId: specNode.id,
+                nodeType: 'spec',
+            })
         }
-        // If applicabilityEdges.length === 0, skip validation (empty applicability is valid as wildcard)
+        if (mergeEntityFacets(getSectionFacets(nodes, edges, specNode.id, 'requirements')).length > 1) {
+            issues.push({
+                severity: 'warning',
+                category: 'recommendation',
+                message: `Specification "${name}" requires elements to match several entity facets at once, which usually no element can. ${ENTITY_CONFLICT_HINT}`,
+                nodeId: specNode.id,
+                nodeType: 'spec',
+            })
+        }
     }
 
     const hasErrors = issues.some(issue => issue.severity === 'error')

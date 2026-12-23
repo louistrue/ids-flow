@@ -40,12 +40,13 @@ export interface SpecificationNodeData {
   hasEmptyApplicability?: boolean  // True if applicability exists but has no facets (wildcard pattern)
   applicabilityMinOccurs?: string  // Preserve minOccurs from empty applicability (deprecated - use applicabilityCardinality)
   applicabilityMaxOccurs?: string  // Preserve maxOccurs from empty applicability (deprecated - use applicabilityCardinality)
-  applicabilityCardinality?: Cardinality  // Cardinality for applicability section
+  applicabilityCardinality?: Cardinality  // Cardinality for applicability section, exported as minOccurs/maxOccurs
   requirementsDescription?: string  // Requirements section description (optional)
 }
 
 export interface EntityNodeData {
   name: string
+  alternativeNames?: string[]  // Further entities the facet accepts: it matches name or any of these
   predefinedType?: string
   cardinality?: Cardinality  // Cardinality when used in requirements section
   instructions?: string      // Instructions when used in requirements section

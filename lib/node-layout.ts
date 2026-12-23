@@ -609,36 +609,13 @@ export function findExistingNode(
     nodeType: string,
     nodeData: any
 ): GraphNode | null {
-    // Look for existing nodes of the same type with matching data
-    return existingNodes.find(node => {
-        if (node.type !== nodeType) return false
-
-        // Match based on node type and key data fields
-        switch (nodeType) {
-            case 'entity':
-                return node.data.name === nodeData.name
-            case 'property':
-                return node.data.propertySet === nodeData.propertySet &&
-                    node.data.baseName === nodeData.baseName
-            case 'attribute':
-                return node.data.name === nodeData.name
-            case 'classification':
-                return node.data.system === nodeData.system &&
-                    node.data.value === nodeData.value
-            case 'material':
-                return node.data.value === nodeData.value
-            case 'partOf':
-                return node.data.entity === nodeData.entity
-            case 'restriction':
-                return node.data.restrictionType === nodeData.restrictionType &&
-                    node.data.pattern === nodeData.pattern &&
-                    node.data.minValue === nodeData.minValue &&
-                    node.data.maxValue === nodeData.maxValue &&
-                    node.data.minLength === nodeData.minLength &&
-                    node.data.maxLength === nodeData.maxLength &&
-                    JSON.stringify(node.data.values) === JSON.stringify(nodeData.values)
-            default:
-                return false
-        }
-    }) || null
+    // Reuse a node only if every field matches, so that a template never picks up
+    // another node's value, predefined type or cardinality. Empty means unset.
+    const signature = (data: Record<string, unknown>) => JSON.stringify(
+        Object.entries(data)
+            .filter(([, value]) => value !== undefined && value !== null && value !== '')
+            .sort(([a], [b]) => a.localeCompare(b))
+    )
+    const wanted = signature(nodeData)
+    return existingNodes.find(node => node.type === nodeType && signature(node.data) === wanted) || null
 }

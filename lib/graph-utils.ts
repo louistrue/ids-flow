@@ -1,87 +1,39 @@
-import type { GraphNode, GraphEdge, EntityNodeData } from "./graph-types"
+import type { GraphNode, GraphEdge } from "./graph-types"
+import { getSectionFacets, mergeEntityFacets } from "./spec-facets"
 
 /**
- * Find the specification node that a facet node is connected to
+ * Find the specification a facet feeds, directly or through a restriction.
  */
-export function getConnectedSpec(
-  facetNodeId: string,
-  edges: GraphEdge[]
-): string | null {
-  // Find edge where facet is source and spec is target
-  const facetEdge = edges.find(e => e.source === facetNodeId)
-  if (!facetEdge) return null
-
-  return facetEdge.target
+export function getConnectedSpec(facetNodeId: string, nodes: GraphNode[], edges: GraphEdge[]): string | null {
+  const next = edges.find(e => e.source === facetNodeId)?.target
+  if (!next) return null
+  if (nodes.find(n => n.id === next)?.type !== "restriction") return next
+  return edges.find(e => e.source === next)?.target ?? null
 }
 
 /**
- * Find the entity node connected to the same specification as the given facet node
- */
-export function getConnectedEntity(
-  facetNodeId: string,
-  nodes: GraphNode[],
-  edges: GraphEdge[]
-): string | null {
-  // 1. Find the spec node this facet is connected to
-  const specNodeId = getConnectedSpec(facetNodeId, edges)
-  if (!specNodeId) return null
-
-  // 2. Find entity node connected to the same spec
-  const entityEdge = edges.find(
-    e => e.source !== facetNodeId &&
-      e.target === specNodeId &&
-      nodes.find(n => n.id === e.source && n.type === 'entity')
-  )
-
-  if (!entityEdge) return null
-
-  // 3. Get entity node data
-  const entityNode = nodes.find(n => n.id === entityEdge.source)
-  return (entityNode?.data as EntityNodeData)?.name || null
-}
-
-/**
- * Get all facet nodes connected to the same specification as the given facet node
- */
-export function getConnectedFacets(
-  facetNodeId: string,
-  nodes: GraphNode[],
-  edges: GraphEdge[]
-): GraphNode[] {
-  const specNodeId = getConnectedSpec(facetNodeId, edges)
-  if (!specNodeId) return []
-
-  // Find all nodes connected to the same spec (excluding the source facet)
-  const connectedNodeIds = edges
-    .filter(e => e.target === specNodeId && e.source !== facetNodeId)
-    .map(e => e.source)
-
-  return nodes.filter(n => connectedNodeIds.includes(n.id))
-}
-
-/**
- * Check if a facet node is connected to a specification that has an entity
- */
-export function hasConnectedEntity(
-  facetNodeId: string,
-  nodes: GraphNode[],
-  edges: GraphEdge[]
-): boolean {
-  return getConnectedEntity(facetNodeId, nodes, edges) !== null
-}
-
-/**
- * Get the entity context for a facet node (entity name or null)
+ * The entities that provide context for a facet, e.g. to offer matching
+ * property sets: those the specification applies to, else those it requires.
  */
 export function getEntityContext(
   facetNodeId: string,
   nodes: GraphNode[],
   edges: GraphEdge[]
-): { entityName: string | null; specNodeId: string | null } {
-  const specNodeId = getConnectedSpec(facetNodeId, edges)
-  const entityName = specNodeId ? getConnectedEntity(facetNodeId, nodes, edges) : null
+): { entityNames: string[]; specNodeId: string | null } {
+  const specNodeId = getConnectedSpec(facetNodeId, nodes, edges)
+  if (!specNodeId) return { entityNames: [], specNodeId }
 
-  return { entityName, specNodeId }
+  for (const section of ["applicability", "requirements"] as const) {
+    const others = getSectionFacets(nodes, edges, specNodeId, section).filter(f => f.facet.id !== facetNodeId)
+    const entityNames = [...new Set(mergeEntityFacets(others).flatMap(entity => entity.names))]
+    if (entityNames.length > 0) return { entityNames, specNodeId }
+  }
+  return { entityNames: [], specNodeId }
+}
+
+/** "IFCWALL", or "IFCWALL +2" for a list. */
+export function formatEntityNames(names: string[]): string {
+  return names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? ""
 }
 
 /**
