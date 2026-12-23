@@ -33,6 +33,18 @@ export function readDictionaries(answer: any): BsddDictionary[] {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** The search over all dictionaries finds a class once per version of its dictionary. Keep the newest. */
+function newestVersions(classes: BsddClass[]): BsddClass[] {
+  const newest = new Map<string, BsddClass>()
+  for (const found of classes) {
+    // ".../uri/etim/etim/10.1": the version comes last
+    const key = JSON.stringify([found.dictionaryUri.replace(/\/[^/]*$/, ""), found.code])
+    const known = newest.get(key)
+    if (!known || known.dictionaryUri.localeCompare(found.dictionaryUri, "en", { numeric: true }) < 0) newest.set(key, found)
+  }
+  return [...newest.values()]
+}
+
 /**
  * Classes from a search in one dictionary or in all of them. Classes without a code
  * are left out: there is nothing an element in a model could refer to.
@@ -40,7 +52,7 @@ export function readDictionaries(answer: any): BsddDictionary[] {
 export function readClasses(answer: any): BsddClass[] {
   const single = answer?.dictionary
   const names = new Map(list(answer?.dictionaries).map(dictionary => [text(dictionary.uri), text(dictionary.name)]))
-  return list(single ? single.classes : answer?.classes)
+  const classes = list(single ? single.classes : answer?.classes)
     .map(found => {
       const dictionaryUri = single ? text(single.uri) : text(found.dictionaryUri)
       return {
@@ -52,6 +64,7 @@ export function readClasses(answer: any): BsddClass[] {
       }
     })
     .filter(found => found.code && found.dictionaryName)
+  return single ? classes : newestVersions(classes)
 }
 
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {

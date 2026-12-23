@@ -30,6 +30,14 @@ test("classes of all dictionaries find their dictionary's name", () => {
   assert.deepEqual(readClasses(answer).map(found => found.dictionaryName), ["ETIM"])
 })
 
+test("a class found in several versions of a dictionary is listed once, from the newest", () => {
+  const found = (version: string, code: string) => ({
+    uri: `https://x/etim/${version}/class/${code}`, name: "Window", code, dictionaryUri: `https://x/etim/${version}`, dictionaryName: "ETIM",
+  })
+  const answer = { classes: [found("9.0", "W"), found("10.1", "W"), found("10.0", "W"), found("9.0", "D")] }
+  assert.deepEqual(readClasses(answer).map(({ dictionaryUri, code }) => [dictionaryUri, code]), [["https://x/etim/10.1", "W"], ["https://x/etim/9.0", "D"]])
+})
+
 test("an unexpected answer gives no results", () => {
   for (const answer of [null, {}, { dictionary: null }, { classes: "x" }]) assert.deepEqual(readClasses(answer), [])
 })
