@@ -1,11 +1,17 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 
 const MAX_STATES = 50
+/** Pause in milliseconds after which typing in the same field starts a new step. */
+const TYPING_PAUSE = 1000
 
 interface UseUndoRedoReturn {
     undo: () => void
     redo: () => void
-    takeSnapshot: () => void
+    /**
+     * Keep the current state before it changes. Edits that name the same field
+     * in quick succession are one step.
+     */
+    takeSnapshot: (field?: string) => void
     canUndo: boolean
     canRedo: boolean
 }
@@ -21,7 +27,13 @@ export function useUndoRedo<T extends object>(state: T, restore: (state: T) => v
     const [past, setPast] = useState<T[]>([])
     const [future, setFuture] = useState<T[]>([])
 
-    const takeSnapshot = useCallback(() => {
+    const typing = useRef({ field: '', time: 0 })
+
+    const takeSnapshot = useCallback((field = '') => {
+        const { field: lastField, time } = typing.current
+        typing.current = { field, time: Date.now() }
+        if (field && field === lastField && Date.now() - time < TYPING_PAUSE) return
+
         setPast((past) => {
             const last = past[past.length - 1]
             // One action can ask twice, e.g. when a node is deleted together with its edges
@@ -33,6 +45,7 @@ export function useUndoRedo<T extends object>(state: T, restore: (state: T) => v
     const undo = useCallback(() => {
         const previous = past[past.length - 1]
         if (!previous) return
+        typing.current.field = ''
         setPast(past.slice(0, -1))
         setFuture([state, ...future])
         restore(previous)
@@ -41,6 +54,7 @@ export function useUndoRedo<T extends object>(state: T, restore: (state: T) => v
     const redo = useCallback(() => {
         const next = future[0]
         if (!next) return
+        typing.current.field = ''
         setFuture(future.slice(1))
         setPast([...past, state])
         restore(next)
