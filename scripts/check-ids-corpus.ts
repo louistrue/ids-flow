@@ -12,8 +12,8 @@ const [folder, output] = process.argv.slice(2)
 if (!folder) throw new Error("Usage: tsx scripts/check-ids-corpus.ts <folder> [output folder]")
 if (output) mkdirSync(output, { recursive: true })
 
-// The editor writes entity names in upper case, which corrects this deliberately invalid sample.
-const CORRECTED = /invalid-entities_must_be_specified_as_uppercase_strings\.ids$/
+// The editor writes entity names in upper case, which corrects a deliberately invalid sample.
+const upperCaseEntity = (xml: string) => xml.replace(/>IfcWall</g, ">IFCWALL<")
 
 // The layout code logs every node it places.
 const report = console.log
@@ -31,7 +31,7 @@ for (const name of files) {
     if (output) writeFileSync(join(output, name.replace(/[\\/]/g, "__")), exported)
     const differences = compareIdsMeaning(xml, exported)
     if (differences.length === 0) kept += 1
-    else if (CORRECTED.test(name)) corrected += 1
+    else if (compareIdsMeaning(upperCaseEntity(xml), exported).length === 0) corrected += 1
     else report([`CHANGED ${name}`, ...differences].join("\n  "))
   } catch (error) {
     report(`FAILED ${name}\n  ${error instanceof Error ? error.message : error}`)

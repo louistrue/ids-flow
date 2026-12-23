@@ -1,4 +1,4 @@
-import { getFieldRestriction } from "./field-restrictions"
+import { getFieldRestriction, restrictionKey } from "./field-restrictions"
 import type { EntityNodeData, GraphEdge, GraphNode, RestrictionNodeData } from "./graph-types"
 
 export type SpecSection = "applicability" | "requirements"
@@ -73,6 +73,9 @@ export function getEntityNames(data: Partial<EntityNodeData>, restriction?: Rest
   )
 }
 
+const typeKeyOf = (restriction: RestrictionNodeData | undefined, predefinedType: string) =>
+  restriction ? restrictionKey(restriction) : predefinedType
+
 /**
  * Combine the entity nodes of one section into as few IDS entity facets as
  * possible. Facets in a section are ANDed and an element has exactly one
@@ -94,7 +97,7 @@ export function mergeEntityFacets(facets: SectionFacet[]): EntityFacet[] {
     // "None" was stored by the predefined type dropdown in earlier versions.
     const predefinedType = !data.predefinedType || data.predefinedType === "None" ? "" : data.predefinedType
     const predefinedTypeRestriction = getFieldRestriction(data, "predefinedType")
-    const typeKey = JSON.stringify(predefinedTypeRestriction ?? predefinedType)
+    const typeKey = typeKeyOf(predefinedTypeRestriction, predefinedType)
     const instructions = data.instructions ? [data.instructions] : []
 
     if (restriction && (restrictionData?.restrictionType !== "enumeration" || restrictionData.additional)) {
@@ -104,7 +107,7 @@ export function mergeEntityFacets(facets: SectionFacet[]): EntityFacet[] {
 
     const names = getEntityNames(data, restrictionData)
     const match = merged.find(m =>
-      !m.nameRestriction && JSON.stringify(m.predefinedTypeRestriction ?? m.predefinedType) === typeKey)
+      !m.nameRestriction && typeKeyOf(m.predefinedTypeRestriction, m.predefinedType) === typeKey)
     if (match) {
       match.names = unique([...match.names, ...names])
       match.instructions = unique([...match.instructions, ...instructions])

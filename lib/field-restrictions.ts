@@ -74,6 +74,19 @@ export function describeRestriction(restriction: RestrictionNodeData): string {
   return [restriction, ...(restriction.additional ?? [])].map(describePart).join(", and ")
 }
 
+/** Equal for two restrictions that allow the same texts, however they were entered. */
+export function restrictionKey(restriction: RestrictionNodeData): string {
+  return JSON.stringify([restriction, ...(restriction.additional ?? [])].map(part => {
+    const { restrictionType: type, values = [], minLength, maxLength, minValue, maxValue, minExclusive, maxExclusive } = part
+    switch (type) {
+      case "enumeration": return [type, ...[...values].sort()]
+      case "pattern": return [type, ...getPatterns(part).sort()]
+      case "bounds": return [type, minValue, !!minExclusive, maxValue, !!maxExclusive]
+      default: return [type, minLength, maxLength]
+    }
+  }).sort())
+}
+
 /** What a field asks for: its restriction in words, or its plain text. */
 export function describeField(data: object, field: string): string {
   const restriction = getFieldRestriction(data, field)

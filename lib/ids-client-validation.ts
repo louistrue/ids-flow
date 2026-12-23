@@ -167,6 +167,9 @@ export async function validateGraphClientSide(
         }
     }
 
+    const isRequired = (nodeId: string) => specNodes.some(spec =>
+        getSectionFacets(nodes, edges, spec.id, 'requirements').some(({ facet }) => facet.id === nodeId))
+
     // A restriction with nothing in it is valid XML but allows any text.
     for (const node of nodes) {
         for (const { field, label } of getEmptyFieldRestrictions(node)) {
@@ -179,7 +182,7 @@ export async function validateGraphClientSide(
                 field,
             })
         }
-        if (node.type === 'partOf' && (node.data as any).cardinality === 'optional') {
+        if (node.type === 'partOf' && (node.data as any).cardinality === 'optional' && isRequired(node.id)) {
             issues.push({
                 severity: 'error',
                 category: 'ids-schema',

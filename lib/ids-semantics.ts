@@ -57,19 +57,20 @@ function valueMeaning(node: Xml | string | undefined): unknown {
     .filter(([key]) => !key.startsWith("@") && key !== "annotation" && key !== "#text")
     .map(([key, value]) => [
       key,
-      [...new Set((Array.isArray(value) ? value : [value]).map(entry => String(entry["@value"] ?? "").trim()))].sort(),
+      [...new Set((Array.isArray(value) ? value : [value]).map(entry => String(entry["@value"] ?? "")))].sort(),
     ])
   const constraint = Object.fromEntries(constraints)
   if (constraint.minLength && String(constraint.minLength) === String(constraint.maxLength)) {
     constraints.push(["length", constraint.minLength])
     for (const name of ["minLength", "maxLength"]) constraints.splice(constraints.findIndex(([key]) => key === name), 1)
   }
-  // A list of one value allows exactly that value.
-  if (constraints.length === 1 && constraints[0][0] === "enumeration" && constraints[0][1].length === 1) {
+  // A list of one text allows exactly that text.
+  const base = String(restriction["@base"] ?? "").replace(/^.*:/, "")
+  if (base === "string" && constraints.length === 1 && constraints[0][0] === "enumeration" && constraints[0][1].length === 1) {
     return { simple: constraints[0][1][0] }
   }
   return {
-    base: String(restriction["@base"] ?? "").replace(/^.*:/, ""),
+    base,
     restriction: Object.fromEntries(constraints.sort(([a], [b]) => a.localeCompare(b))),
   }
 }

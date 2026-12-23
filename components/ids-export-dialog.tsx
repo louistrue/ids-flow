@@ -85,7 +85,7 @@ export function IdsExportDialog({ open, onOpenChange, metadata: known, onExport 
             description: description.trim() || undefined,
             purpose: purpose.trim() || undefined,
             milestone: milestone.trim() || undefined,
-            date: new Date().toISOString().split('T')[0],
+            date: known?.date || new Date().toISOString().split('T')[0],
         }
         onExport(metadata)
         onOpenChange(false)

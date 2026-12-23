@@ -24,12 +24,18 @@ interface RestrictionEditorProps {
   textOnly?: boolean
 }
 
+const TYPES = [["enumeration", "Enumeration"], ["pattern", "Pattern"], ["bounds", "Bounds"], ["length", "Length"]] as const
+
 /** Edits one restriction: that of a restriction node, or that of a facet field. */
 export function RestrictionEditor({ data, onChange, idPrefix = "restriction", textOnly = false }: RestrictionEditorProps) {
   const [enumerationMode, setEnumerationMode] = useState<"chips" | "list">("chips")
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [showBulkModal, setShowBulkModal] = useState(false)
   const alternativePatterns = data.alternativePatterns ?? []
+  // One xs:restriction cannot hold two constraints of the same type side by side
+  const types = TYPES.filter(([type]) =>
+    type === data.restrictionType
+    || (!(textOnly && type === "bounds") && !data.additional?.some(part => part.restrictionType === type)))
 
   return (
     <>
@@ -45,10 +51,7 @@ export function RestrictionEditor({ data, onChange, idPrefix = "restriction", te
             <SelectValue placeholder="Select restriction type" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="enumeration">Enumeration</SelectItem>
-            <SelectItem value="pattern">Pattern</SelectItem>
-            {(!textOnly || data.restrictionType === "bounds") && <SelectItem value="bounds">Bounds</SelectItem>}
-            <SelectItem value="length">Length</SelectItem>
+            {types.map(([type, label]) => <SelectItem key={type} value={type}>{label}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>

@@ -91,6 +91,8 @@ test("entities merge into one facet only if their predefined type restrictions a
   })
   assert.equal(mergeEntityFacets([entity("IFCWALL", "A.*"), entity("IFCSLAB", "A.*")]).length, 1)
   assert.equal(mergeEntityFacets([entity("IFCWALL", "A.*"), entity("IFCSLAB", "B.*")]).length, 2)
+  const imported = facet("entity", { name: "IFCSLAB", fieldRestrictions: { predefinedType: { pattern: "A.*", base: "xs:string", restrictionType: "pattern" } } })
+  assert.equal(mergeEntityFacets([entity("IFCWALL", "A.*"), { facet: imported }]).length, 1)
 })
 
 test("validation accepts a restricted name and reports an empty restriction", async () => {
@@ -105,4 +107,24 @@ test("the report spells out the restrictions", () => {
   assert.ok(html.includes("predefined type one of: FLAT_ROOF, SHED_ROOF"), "partOf predefined type")
   assert.ok(html.includes("&gt; 0., ≤ 1e3"), "exclusive bound")
   assert.ok(html.includes("<code>Pset_A.*</code> or <code>Pset_B.*</code>"), "several patterns")
+})
+
+test("a pattern next to numeric bounds keeps the numeric base", () => {
+  const restriction: GraphNode = { ...facet("restriction", {}), id: "r", data: {
+    restrictionType: "pattern", base: "xs:double", pattern: "[0-9]+",
+    additional: [{ restrictionType: "bounds", minValue: "0", minExclusive: true }],
+  } }
+  const attribute = facet("attribute", { name: "OverallWidth" })
+  const xml = compact(convertGraphToIdsXml([spec, attribute, restriction], [
+    { id: "a", source: "facet", target: "r" }, { id: "b", source: "r", target: "spec", targetHandle: "requirements" },
+  ]))
+  assert.ok(xml.includes('<xs:restriction base="xs:double"><xs:pattern value="[0-9]+"/><xs:minExclusive value="0"/></xs:restriction>'), xml)
+  assert.deepEqual(compareIdsMeaning(xml, reexport(xml)), [])
+})
+
+test("an optional Part Of is reported in requirements only", async () => {
+  const node = facet("partOf", { entity: "IFCSPACE", cardinality: "optional" })
+  const check = async (targetHandle: string) => (await validateGraphClientSide([spec, node], [{ ...wire[0], targetHandle }], "IFC4")).issues.length
+  assert.equal(await check("requirements"), 1)
+  assert.equal(await check("applicability"), 0)
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { ReactFlowProvider } from "@xyflow/react"
 import { Panel, PanelGroup } from "react-resizable-panels"
 import { CustomPanelResizeHandle } from "@/components/ui/panel-resize-handle"
@@ -103,12 +103,13 @@ export function SpecificationEditor() {
   } = useIdsValidation(nodes, edges, ifcVersion)
 
   // Undo/Redo hook
-  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(
-    nodes,
-    edges,
-    setNodes,
-    setEdges
-  )
+  const history = useMemo(() => ({ nodes, edges, idsMetadata }), [nodes, edges, idsMetadata])
+  const restoreHistory = useCallback((state: typeof history) => {
+    setNodes(state.nodes)
+    setEdges(state.edges)
+    setIdsMetadata(state.idsMetadata)
+  }, [])
+  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(history, restoreHistory)
 
   // Keyboard shortcuts for undo/redo
   useEffect(() => {

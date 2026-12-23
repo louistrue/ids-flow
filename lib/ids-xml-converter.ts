@@ -352,14 +352,17 @@ function xsdNumber(literal: string): number {
 // and an IFCLABEL one as xs:string. Without one, the imported base is kept, and bounds
 // fall back to xs:double. A base is used only if every literal is valid under it;
 // otherwise xs:string.
-// Pattern and length facets only apply to strings.
+// Patterns alone and lengths only make sense on strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
-  if (data.additional?.some(part => part.restrictionType === "pattern" || part.restrictionType === "length")) return "xs:string"
-  const isBounds = data.restrictionType === "bounds"
-  if (!isBounds && data.restrictionType !== "enumeration") return "xs:string"
-  const literals = isBounds ? [data.minValue, data.maxValue].filter((v): v is string => !!v) : data.values ?? []
+  const parts = [data, ...(data.additional ?? [])]
+  const hasBounds = parts.some(part => part.restrictionType === "bounds")
+  const comparesValues = hasBounds || parts.some(part => part.restrictionType === "enumeration")
+  if (!comparesValues || parts.some(part => part.restrictionType === "length")) return "xs:string"
+  const literals = parts.flatMap(part => part.restrictionType === "bounds"
+    ? [part.minValue, part.maxValue].filter((v): v is string => !!v)
+    : part.restrictionType === "enumeration" ? part.values ?? [] : [])
   const typed = dataType ? xsdBaseFor(dataType) : undefined
-  const candidates = typed ? [typed] : [data.base, isBounds ? "xs:double" : undefined]
+  const candidates = typed ? [typed] : [data.base, hasBounds ? "xs:double" : undefined]
   const fits = (base?: string) => {
     const pattern = base ? NUMERIC_LEXICAL.get(base) : undefined
     return !!pattern && literals.every(v => pattern.test(v.trim()))

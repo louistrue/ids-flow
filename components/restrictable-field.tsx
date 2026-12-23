@@ -40,8 +40,10 @@ export function RestrictableField({ data, field, label, onChange, children }: Re
           className="h-6 px-1.5 text-[11px] text-muted-foreground"
           aria-label={`${label}: allow several values or a pattern`}
           onClick={() => {
-            const current = typeof data[field] === "string" ? data[field].trim() : ""
-            setRestriction({ restrictionType: "enumeration", values: current && current !== "None" ? [current] : [] })
+            const text = typeof data[field] === "string" ? data[field].trim() : ""
+            // Earlier versions stored "None" for no predefined type
+            const current = field === "predefinedType" && text === "None" ? "" : text
+            setRestriction({ restrictionType: "enumeration", values: current ? [current] : [] })
             onChange(field, "")
           }}
         >
