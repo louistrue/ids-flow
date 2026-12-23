@@ -2,6 +2,7 @@
 
 import { NodeToolbar, Position } from "@xyflow/react"
 import { Copy, Trash2, Unlink } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface SelectionToolbarProps {
   nodeIds: string[]
@@ -47,7 +48,7 @@ export function SelectionToolbar({ nodeIds, specsOnly, connected, onDuplicate, o
         </button>
         <button
           type="button"
-          className={`${BUTTON} text-destructive hover:bg-destructive/10`}
+          className={cn(BUTTON, "text-destructive hover:bg-destructive/10")}
           onClick={() => onDelete(nodeIds)}
           title="Delete (Delete or Backspace)"
         >

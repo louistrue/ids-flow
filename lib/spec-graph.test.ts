@@ -200,6 +200,7 @@ test("the restore preview names what comes back, goes away and changes", () => {
     changed: ["Edited"],
     unchanged: 1,
   })
-  const renamed = { nodes: [spec("b", "Before")], edges: [] }
-  assert.deepEqual(compareStates({ nodes: [spec("b", "After")], edges: [] }, renamed).changed, ["After → Before"])
+  // Two imported files can give the same id to different specifications
+  const other = compareStates({ nodes: [spec("b", "Walls")], edges: [] }, { nodes: [spec("b", "Doors")], edges: [] })
+  assert.deepEqual([other.added, other.removed, other.changed], [["Doors"], ["Walls"], []])
 })

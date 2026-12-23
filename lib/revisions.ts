@@ -100,28 +100,23 @@ export function compareStates(
     nodes
       .filter(node => node.type === "spec")
       .map(node => ({
-        id: node.id,
         name: String((node.data as { name?: string }).name || "Untitled specification"),
         content: specificationContent(nodes, edges, node),
       }))
   const left = list(current)
   const diff: RevisionDiff = { added: [], removed: [], changed: [], unchanged: 0 }
 
-  // Ids change when a file is imported again, so fall back to content, then to the name
+  // Match by content, then by name. Ids say nothing: importing a file gives them out afresh.
   const pending = list(target)
-  const pairs: [ReturnType<typeof list>[number], ReturnType<typeof list>[number]][] = []
-  for (const key of ["id", "content", "name"] as const) {
+  for (const key of ["content", "name"] as const) {
     for (const spec of [...pending]) {
       const index = left.findIndex(other => other[key] === spec[key])
       if (index < 0) continue
-      pairs.push([left.splice(index, 1)[0], spec])
+      left.splice(index, 1)
       pending.splice(pending.indexOf(spec), 1)
+      if (key === "content") diff.unchanged++
+      else diff.changed.push(spec.name)
     }
-  }
-
-  for (const [now, then] of pairs) {
-    if (now.content === then.content) diff.unchanged++
-    else diff.changed.push(now.name === then.name ? now.name : `${now.name} → ${then.name}`)
   }
   diff.added = pending.map(spec => spec.name)
   diff.removed = left.map(spec => spec.name)
