@@ -188,7 +188,7 @@ export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
   }
 }
 
-interface ApplicabilityContext {
+interface SectionContext {
   specId: string
   nodes: GraphNode[]
   edges: GraphEdge[]
@@ -196,10 +196,13 @@ interface ApplicabilityContext {
   baseY: number
   specPosition: { x: number; y: number }
   applicabilityCountRef: () => number
+}
+
+interface ApplicabilityContext extends SectionContext {
   incrementApplicability: () => void
 }
 
-interface RequirementsContext extends ApplicabilityContext {
+interface RequirementsContext extends SectionContext {
   requirementsCountRef: () => number
   incrementRequirements: () => void
 }
@@ -501,7 +504,7 @@ function createFacetWithOptionalRestriction(input: FacetCreationInput) {
       id: restrictionNodeId,
       type: "restriction",
       position: restrictionPosition,
-      data: valueExtraction.restriction,
+      data: { ...valueExtraction.restriction },
     }
     ctx.nodes.push(restrictionNode)
 
@@ -513,9 +516,9 @@ function createFacetWithOptionalRestriction(input: FacetCreationInput) {
     addEdge(ctx.edges, ctx.counters, nodeId, ctx.specId, targetHandle)
   }
 
-  if (targetHandle === "applicability") {
+  if ("incrementApplicability" in ctx) {
     ctx.incrementApplicability()
-  } else if ("incrementRequirements" in ctx) {
+  } else {
     ctx.incrementRequirements()
   }
 }

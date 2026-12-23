@@ -261,7 +261,7 @@ class IFCSchemaGenerator {
         ]
 
         // Combine all entities
-        const allEntities = [
+        const allEntities: { name: string; predefinedTypes?: string[] }[] = [
             ...coreEntities,
             ...additionalEntities,
             ...infrastructureEntities,

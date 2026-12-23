@@ -1,19 +1,22 @@
 "use client"
 
-import { Handle, Position, type NodeProps } from "@xyflow/react"
+import { Handle, Position } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Filter } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
+import type { RestrictionNodeData } from "@/lib/graph-types"
+import type { FacetNodeProps } from "./facet-node-props"
 
-export function RestrictionNode({ data, selected }: NodeProps) {
+export function RestrictionNode({ data, selected }: FacetNodeProps<RestrictionNodeData>) {
     const facet = getFacet("restriction")
     const getRestrictionSummary = () => {
         switch (data.restrictionType) {
             case "enumeration":
-                const count = data.values?.length || 0
+                const values = data.values ?? []
+                const count = values.length
                 if (count === 0) return "No values"
-                if (count === 1) return `1 value: ${data.values[0]}`
-                if (count <= 3) return `${count} values: ${data.values.join(", ")}`
+                if (count === 1) return `1 value: ${values[0]}`
+                if (count <= 3) return `${count} values: ${values.join(", ")}`
                 return `${count} values`
             case "pattern":
                 return `Pattern: ${data.pattern || "regex"}`

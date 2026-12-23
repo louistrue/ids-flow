@@ -165,7 +165,7 @@ export function EnumerationImportDialog({ onImport, onClose }: EnumerationImport
                                 <Checkbox
                                     id="remove-duplicates"
                                     checked={removeDuplicates}
-                                    onCheckedChange={setRemoveDuplicates}
+                                    onCheckedChange={(checked) => setRemoveDuplicates(checked === true)}
                                 />
                                 <Label htmlFor="remove-duplicates" className="text-sm">
                                     Remove duplicates
@@ -175,7 +175,7 @@ export function EnumerationImportDialog({ onImport, onClose }: EnumerationImport
                                 <Checkbox
                                     id="trim-whitespace"
                                     checked={trimWhitespace}
-                                    onCheckedChange={setTrimWhitespace}
+                                    onCheckedChange={(checked) => setTrimWhitespace(checked === true)}
                                 />
                                 <Label htmlFor="trim-whitespace" className="text-sm">
                                     Trim whitespace
@@ -185,7 +185,7 @@ export function EnumerationImportDialog({ onImport, onClose }: EnumerationImport
                                 <Checkbox
                                     id="sort-alphabetically"
                                     checked={sortAlphabetically}
-                                    onCheckedChange={setSortAlphabetically}
+                                    onCheckedChange={(checked) => setSortAlphabetically(checked === true)}
                                 />
                                 <Label htmlFor="sort-alphabetically" className="text-sm">
                                     Sort alphabetically
