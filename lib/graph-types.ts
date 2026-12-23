@@ -32,6 +32,7 @@ export interface IdsMetadata {
   date?: string          // ISO date format
   purpose?: string       // Purpose of this IDS
   milestone?: string     // Project milestone
+  fileName?: string      // The file it came from, shown in the editor and not exported
 }
 
 export interface SpecificationNodeData {

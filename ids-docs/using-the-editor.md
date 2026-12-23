@@ -23,6 +23,14 @@ To wire a facet into a spec:
 
 Restriction nodes connect the same way, but the chain is `facet → restriction → spec`.
 
+To remove a connection, select the facet or the connection itself and click the **×** on the line.
+
+## Where you are
+
+The bar under the toolbar shows the open **IDS file**, the **specification** you are in and the selected facet. Click a specification or facet in it to jump there. One IDS file can hold many specifications: each blue card on the canvas is a specification of the same file, not a file of its own.
+
+**Unsaved changes** appears when the canvas has edits that are in no exported file. Your work stays in the browser tab until you close it, and the browser asks before closing. Export the IDS or the canvas to keep it. An IDS file has no place for facets that are connected to no specification, so with those on the canvas only a canvas export saves everything.
+
 ## Selecting
 
 - **Click a node** to select just it. Its properties appear in the inspector.
@@ -30,9 +38,13 @@ Restriction nodes connect the same way, but the chain is `facet → restriction 
 - **`⌘ / Ctrl` + A** selects every node on the canvas.
 - **Drag across empty canvas** to marquee-select everything inside the rectangle.
 
+A small toolbar above the selection has **Duplicate**, **Disconnect** (removes the connections and keeps the nodes) and **Delete**.
+
 ## Duplicate, copy, paste
 
 These all work on the current selection — including multi-selections, so you can clone a whole sub-graph in one shot. Internal edges (edges between the selected nodes) come along; edges leading out of the selection don't.
+
+To copy a whole specification, select it and click **Duplicate with facets**. The copy has its own facets and restrictions, so editing it never changes the original. Its identifier is left empty, because an identifier stands for one specification. **Clone as Profile** is different: the new specification shares the existing facets, and editing one of them changes both.
 
 | Shortcut | Action |
 |---|---|
@@ -75,6 +87,32 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows / Linux.
 | `⌘ / Ctrl + C` | Copy selection |
 | `⌘ / Ctrl + V` | Paste |
 | `Delete` / `Backspace` | Remove the selected nodes and edges |
+
+Edits in the inspector can be undone too. Typing in one field counts as one step until you pause.
+
+## Bulk edit
+
+**Bulk edit** changes a value that many facets share, for example a property set that was renamed.
+
+1. Choose the field and its current value.
+2. Enter the new value.
+3. Check the list: it shows every facet with that value and the specifications it belongs to. Clear the ones that should stay as they are.
+4. Click **Change**. The whole change is one undo step.
+
+Fields with a restriction are not part of a bulk edit.
+
+## Revisions
+
+**Revisions** lists up to 20 earlier states. One is saved whenever you import, export or restore, and you can add one with **Save current state**. Select a revision to see which specifications come back, go away or change, then click **Restore**. You can undo a restore.
+
+Revisions are stored in this browser only. They are not a backup: clearing the browser data deletes them.
+
+## Combining and splitting files
+
+- **Import → Add specifications from IDS…** adds specifications from another file to the open one. You choose which.
+- **Export → Export selected specification (.ids)** saves one specification as its own file.
+
+To move a specification to another file, export it, delete it here and export what remains. Then open the other file, add the specification there and export that file too.
 
 ## Templates
 

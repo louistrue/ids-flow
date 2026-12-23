@@ -7,7 +7,7 @@
  * when the tab is closed, which is the appropriate lifetime for unsaved work.
  */
 
-import type { GraphNode, GraphEdge } from "./graph-types"
+import type { GraphNode, GraphEdge, IdsMetadata } from "./graph-types"
 import type { ArrangeMode } from "./node-layout"
 
 const STORAGE_KEY = "idsedit-project-state"
@@ -20,6 +20,25 @@ interface ProjectState {
   // arrange-mode toggle existed) still parse cleanly and fall back to the
   // default "grouped" layout on load.
   arrangeMode?: ArrangeMode
+  // Optional for the same reason
+  idsMetadata?: IdsMetadata | null
+  /** Fingerprint of the canvas when it was last opened from or exported to a file. */
+  savedContent?: string
+}
+
+/**
+ * File metadata from a stored canvas. It may have been edited by hand, so keep
+ * only the texts. Null without a title.
+ */
+export function readMetadata(value: unknown): IdsMetadata | null {
+  const source = value as Record<string, unknown> | null | undefined
+  if (typeof source?.title !== "string") return null
+  const metadata: IdsMetadata = { title: source.title }
+  for (const key of ["copyright", "version", "description", "author", "date", "purpose", "milestone", "fileName"] as const) {
+    const field = source[key]
+    if (typeof field === "string" || typeof field === "number") metadata[key] = String(field)
+  }
+  return metadata
 }
 
 let cache: ProjectState | null | undefined = undefined
@@ -66,6 +85,8 @@ export function loadProjectState(): ProjectState | null {
       edges: parsed.edges,
       ifcVersion: parsed.ifcVersion,
       arrangeMode,
+      idsMetadata: readMetadata(parsed.idsMetadata),
+      savedContent: typeof parsed.savedContent === "string" ? parsed.savedContent : undefined,
     }
     return cache
   } catch {
@@ -82,11 +103,13 @@ export function saveProjectState(
   edges: GraphEdge[],
   ifcVersion: string,
   arrangeMode?: ArrangeMode,
+  idsMetadata?: IdsMetadata | null,
+  savedContent?: string,
 ): void {
   try {
     if (typeof window === "undefined") return
 
-    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode }
+    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode, idsMetadata, savedContent }
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     // Keep cache in sync
     cache = state
