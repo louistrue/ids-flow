@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { ReactFlowProvider } from "@xyflow/react"
 import { Panel, PanelGroup } from "react-resizable-panels"
 import { CustomPanelResizeHandle } from "@/components/ui/panel-resize-handle"
@@ -10,7 +10,7 @@ import { SchemaSwitcher } from "./schema-switcher"
 import { TemplatesDialog } from "./templates-dialog"
 import { IdsExportDialog } from "./ids-export-dialog"
 import { Button } from "./ui/button"
-import { Copy, Download, Upload, FileText, Layout, LayoutGrid, RotateCcw, RotateCw, HelpCircle, MoreVertical, Printer } from "lucide-react"
+import { Copy, Download, FilePlus2, Upload, FileText, Layout, LayoutGrid, RotateCcw, RotateCw, HelpCircle, MoreVertical, Printer } from "lucide-react"
 import { ThemeToggle } from "@/components/theme-toggle"
 import Link from "next/link"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "./ui/dropdown-menu"
@@ -27,6 +27,14 @@ import { calculateSmartPositionForNewNode, findTemplateOffset, calculateNodePosi
 import { useIdsValidation } from "@/lib/use-ids-validation"
 import { useUndoRedo } from "@/lib/use-undo-redo"
 import { AppFooter } from "./app-footer"
+import { AddSpecificationsDialog } from "./add-specifications-dialog"
+import { BulkEditDialog } from "./bulk-edit-dialog"
+import { EditorBreadcrumb } from "./editor-breadcrumb"
+import { RevisionsDialog } from "./revisions-dialog"
+import { saveRevision, type Revision, type RevisionState } from "@/lib/revisions"
+import { copyBelow, duplicateSpecifications, extractSpecifications, graphContent, type GraphPart } from "@/lib/spec-graph"
+
+const INITIAL_CONTENT = graphContent(initialNodes, initialEdges)
 
 export function SpecificationEditor() {
   const normalizeIfcVersion = useCallback((value: unknown): IFCVersion | undefined => {
@@ -87,6 +95,15 @@ export function SpecificationEditor() {
   // human-readable report (#60) and re-export can show the real title / author
   // / date instead of falling back to the first spec's name.
   const [idsMetadata, setIdsMetadata] = useState<IdsMetadata | null>(null)
+  // Content of the canvas when it was last opened from or exported to a file.
+  const [savedContent, setSavedContent] = useState(INITIAL_CONTENT)
+  const content = useMemo(() => graphContent(nodes, edges), [nodes, edges])
+  const unsaved = content !== savedContent
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [revisionsOpen, setRevisionsOpen] = useState(false)
+  // Specifications of another IDS file, waiting for the user to choose from them.
+  const [incoming, setIncoming] = useState<{ fileName: string; graph: GraphPart } | null>(null)
+  const addSpecificationsInputRef = useRef<HTMLInputElement>(null)
   // Whether an OS file is being dragged over the editor (#57). Tracked with a
   // depth counter because dragenter/dragleave also fire when crossing between
   // child elements, which would otherwise flicker the drop overlay.
@@ -103,12 +120,13 @@ export function SpecificationEditor() {
   } = useIdsValidation(nodes, edges, ifcVersion)
 
   // Undo/Redo hook
-  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(
-    nodes,
-    edges,
-    setNodes,
-    setEdges
-  )
+  const history = useMemo(() => ({ nodes, edges, idsMetadata }), [nodes, edges, idsMetadata])
+  const restoreHistory = useCallback((state: typeof history) => {
+    setNodes(state.nodes)
+    setEdges(state.edges)
+    setIdsMetadata(state.idsMetadata)
+  }, [])
+  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(history, restoreHistory)
 
   // Keyboard shortcuts for undo/redo
   useEffect(() => {
@@ -143,6 +161,9 @@ export function SpecificationEditor() {
       if (saved.arrangeMode === "stacked" || saved.arrangeMode === "grouped") {
         setArrangeMode(saved.arrangeMode)
       }
+      setIdsMetadata(saved.idsMetadata ?? null)
+      if (saved.unsaved === false) setSavedContent(graphContent(saved.nodes, saved.edges))
+      else if (saved.unsaved) setSavedContent("")
     }
     setHydrated(true)
   }, [normalizeIfcVersion])
@@ -153,10 +174,36 @@ export function SpecificationEditor() {
   // read it back in the effect above.
   useEffect(() => {
     if (!hydrated) return
-    saveProjectState(nodes, edges, ifcVersion, arrangeMode)
-  }, [hydrated, nodes, edges, ifcVersion, arrangeMode])
+    saveProjectState(nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved)
+  }, [hydrated, nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved])
+
+  // The session ends with the tab, so ask before closing it with work that is in no file
+  useEffect(() => {
+    if (!unsaved || nodes.length === 0) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [unsaved, nodes.length])
+
+  const currentState: RevisionState = useMemo(
+    () => ({ nodes, edges, ifcVersion, idsMetadata }),
+    [nodes, edges, ifcVersion, idsMetadata],
+  )
+
+  /** Keep the current canvas as a revision before something replaces it. */
+  const keepRevision = useCallback((reason: string) => {
+    if (content !== INITIAL_CONTENT) saveRevision(currentState, reason)
+  }, [content, currentState])
+
+  // The last field edited in the inspector. Typing in one field is one undo step
+  // until the user pauses, undoes something or moves on to another field.
+  const lastEditRef = useRef({ field: "", time: 0 })
 
   const updateNodeData = useCallback((nodeId: string, data: any) => {
+    const edit = { field: `${nodeId}:${Object.keys(data).join()}`, time: Date.now() }
+    const last = lastEditRef.current
+    if (canRedo || edit.field !== last.field || edit.time - last.time > 1000) takeSnapshot()
+    lastEditRef.current = edit
     setNodes((nds) => {
       return nds.map((node) => {
         if (node.id === nodeId) {
@@ -171,7 +218,7 @@ export function SpecificationEditor() {
         return node
       })
     })
-  }, [selectedNode])
+  }, [selectedNode, canRedo, takeSnapshot])
 
   const addNode = useCallback((type: string, position: { x: number; y: number }) => {
     takeSnapshot() // Capture BEFORE adding node
@@ -407,6 +454,7 @@ export function SpecificationEditor() {
           nodeCount: nodes.length,
           edgeCount: edges.length,
           ifcVersion: ifcVersion,
+          ids: idsMetadata,
         },
         nodes: nodes.map((node) => ({
           id: node.id,
@@ -430,12 +478,14 @@ export function SpecificationEditor() {
       a.click()
       URL.revokeObjectURL(url)
 
+      setSavedContent(content)
+      keepRevision("Exported canvas")
       alert("Canvas exported successfully!")
     } catch (error) {
       console.error("Canvas export failed:", error)
       alert(`Canvas export failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
-  }, [nodes, edges, ifcVersion])
+  }, [nodes, edges, ifcVersion, idsMetadata, content, keepRevision])
 
   const handleExportWithMetadata = useCallback((metadata?: IdsMetadata) => {
     try {
@@ -443,6 +493,7 @@ export function SpecificationEditor() {
         pretty: true,
         ...(metadata && { metadata })
       })
+      if (metadata) setIdsMetadata(metadata)
 
       const blob = new Blob([xml], { type: "application/xml" })
       const url = URL.createObjectURL(blob)
@@ -452,16 +503,41 @@ export function SpecificationEditor() {
       a.click()
       URL.revokeObjectURL(url)
 
+      setSavedContent(content)
+      keepRevision("Exported IDS")
       alert("IDS XML exported successfully!")
     } catch (error) {
       console.error("IDS export failed:", error)
       alert(`IDS export failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
-  }, [nodes, edges])
+  }, [nodes, edges, content, keepRevision])
 
   const exportIdsXml = useCallback(() => {
     setExportDialogOpen(true)
   }, [])
+
+  // One specification as a file of its own, e.g. to move it to another IDS
+  const exportSelectedSpecification = useCallback(() => {
+    const spec = nodes.find((node) => node.id === selectedNode?.id && node.type === "spec")
+    if (!spec) return
+    try {
+      const part = extractSpecifications(nodes, edges, [spec.id])
+      const name = (spec.data as { name?: string }).name || "Specification"
+      const xml = convertGraphToIdsXml(part.nodes, part.edges, {
+        pretty: true,
+        metadata: { ...idsMetadata, title: name },
+      })
+      const url = URL.createObjectURL(new Blob([xml], { type: "application/xml" }))
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `${name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "specification"}.ids`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error("IDS export failed:", error)
+      alert(`IDS export failed: ${error instanceof Error ? error.message : "Unknown error"}`)
+    }
+  }, [nodes, edges, selectedNode, idsMetadata])
 
   // Human-readable report (#60): render the current IDS as a print-ready HTML
   // document (cover + one page per specification) and open it in a new tab, so
@@ -511,15 +587,20 @@ export function SpecificationEditor() {
         }
 
         // Update the canvas with imported data
+        keepRevision(`Before opening ${file.name}`)
         takeSnapshot()
         setNodes(canvasData.nodes)
         setEdges(canvasData.edges)
         setSelectedNode(null)
+        setIdsMetadata(null)
 
         // Auto-select the first spec node from the import so the user lands
         // on something meaningful in the inspector instead of "No Selection".
         const firstSpec = canvasData.nodes.find((n: GraphNode) => n.type === 'spec')
         if (firstSpec) setPendingSelectionIds([firstSpec.id])
+
+        setSavedContent(graphContent(canvasData.nodes, canvasData.edges))
+        if (typeof canvasData.metadata?.ids?.title === "string") setIdsMetadata(canvasData.metadata.ids)
 
         // Update IFC version if present in metadata
         const detectedVersion = normalizeIfcVersion(canvasData.metadata?.ifcVersion)
@@ -535,7 +616,7 @@ export function SpecificationEditor() {
     }
 
     reader.readAsText(file)
-  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot])
+  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
 
   const handleJsonFileImport = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -553,11 +634,13 @@ export function SpecificationEditor() {
         const content = e.target?.result as string
         const { nodes: importedNodes, edges: importedEdges, ifcVersion: importedIfcVersion, metadata: importedMetadata } = convertIdsXmlToGraph(content)
 
+        keepRevision(`Before opening ${file.name}`)
         takeSnapshot()
         setNodes(importedNodes)
         setEdges(importedEdges)
         setSelectedNode(null)
-        setIdsMetadata(importedMetadata ?? null)
+        setIdsMetadata(importedMetadata ? { ...importedMetadata, fileName: file.name } : null)
+        setSavedContent(graphContent(importedNodes, importedEdges))
 
         // Auto-select the first spec from the imported IDS — the user can
         // start reviewing/editing immediately without hunting for it.
@@ -577,7 +660,7 @@ export function SpecificationEditor() {
     }
 
     reader.readAsText(file)
-  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot])
+  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
 
   const handleIdsFileImport = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -585,6 +668,41 @@ export function SpecificationEditor() {
     importIdsFile(file)
     event.target.value = ''
   }, [importIdsFile])
+
+  // Read another IDS file to add some of its specifications to this one
+  const handleAddSpecificationsFile = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const graph = convertIdsXmlToGraph(await file.text())
+      if (!graph.nodes.some((node) => node.type === "spec")) throw new Error("The file has no specifications")
+      setIncoming({ fileName: file.name, graph })
+    } catch (error) {
+      console.error("IDS import failed:", error)
+      alert(`IDS import failed: ${error instanceof Error ? error.message : 'Invalid IDS file format'}`)
+    }
+  }, [])
+
+  /** Add a part to the canvas as one undo step, then select and show its first specification. */
+  const addPart = useCallback((part: GraphPart) => {
+    takeSnapshot()
+    setNodes((nds) => [...nds, ...part.nodes])
+    setEdges((eds) => [...eds, ...part.edges])
+    const specIds = part.nodes.filter((node) => node.type === "spec").map((node) => node.id)
+    setPendingSelectionIds(specIds)
+    setPendingFocusNodeId(specIds[0] ?? null)
+  }, [takeSnapshot])
+
+  const restoreRevision = useCallback((revision: Revision) => {
+    keepRevision("Before restoring a revision")
+    takeSnapshot()
+    setNodes(revision.nodes)
+    setEdges(revision.edges)
+    setIdsMetadata(revision.idsMetadata ?? null)
+    const version = normalizeIfcVersion(revision.ifcVersion)
+    if (version) setIfcVersion(version)
+  }, [keepRevision, takeSnapshot, normalizeIfcVersion])
 
   const handleNodeMove = useCallback((updates: Array<{ id: string; position: { x: number; y: number } }>) => {
     const positionMap = new Map(updates.map(({ id, position }) => [id, position]))
@@ -667,6 +785,20 @@ export function SpecificationEditor() {
     const newIds = newNodes.map((n) => n.id)
     setPendingSelectionIds(newIds)
     return newIds
+  }, [takeSnapshot])
+
+  const duplicateSelection = useCallback((nodeIds: string[]) => {
+    const selected = nodes.filter((node) => nodeIds.includes(node.id))
+    if (selected.every((node) => node.type === "spec")) {
+      addPart(duplicateSpecifications(nodes, edges, nodeIds))
+    } else {
+      duplicateNodes(selected, edges.filter((edge) => nodeIds.includes(edge.source) && nodeIds.includes(edge.target)))
+    }
+  }, [nodes, edges, addPart, duplicateNodes])
+
+  const disconnectNodes = useCallback((nodeIds: string[]) => {
+    takeSnapshot()
+    setEdges((eds) => eds.filter((edge) => !nodeIds.includes(edge.source) && !nodeIds.includes(edge.target)))
   }, [takeSnapshot])
 
   // Convert a single facet field carrying multiple values (e.g. "[R60, R90]")
@@ -804,6 +936,9 @@ export function SpecificationEditor() {
     if (file) importDroppedFile(file)
   }, [importDroppedFile])
 
+  // The selection is kept as a copy of the node, which undo and bulk edits don't reach
+  const inspectedNode = nodes.find((node) => node.id === selectedNode?.id) ?? null
+
   return (
     <div
       className="relative flex flex-col h-full w-full overflow-hidden"
@@ -916,6 +1051,10 @@ export function SpecificationEditor() {
                   <FileText className="h-4 w-4 mr-2" />
                   Export IDS (.ids)
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportSelectedSpecification} disabled={inspectedNode?.type !== "spec"}>
+                  <FileText className="h-4 w-4 mr-2" />
+                  Export selected specification (.ids)
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={exportCanvas}>
                   <Download className="h-4 w-4 mr-2" />
                   Export Canvas (.json)
@@ -942,6 +1081,10 @@ export function SpecificationEditor() {
                 <DropdownMenuItem onClick={() => jsonFileInputRef?.click()}>
                   <Upload className="h-4 w-4 mr-2" />
                   Import Canvas (.json)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => addSpecificationsInputRef.current?.click()}>
+                  <FilePlus2 className="h-4 w-4 mr-2" />
+                  Add specifications from IDS…
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1016,6 +1159,10 @@ export function SpecificationEditor() {
                   <FileText className="h-4 w-4 mr-2" />
                   Export IDS (.ids)
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportSelectedSpecification} disabled={inspectedNode?.type !== "spec"}>
+                  <FileText className="h-4 w-4 mr-2" />
+                  Export selected specification (.ids)
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={exportCanvas}>
                   <Download className="h-4 w-4 mr-2" />
                   Export Canvas (.json)
@@ -1032,6 +1179,10 @@ export function SpecificationEditor() {
                 <DropdownMenuItem onClick={() => jsonFileInputRef?.click()}>
                   <Upload className="h-4 w-4 mr-2" />
                   Import Canvas (.json)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => addSpecificationsInputRef.current?.click()}>
+                  <FilePlus2 className="h-4 w-4 mr-2" />
+                  Add specifications from IDS…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
@@ -1060,8 +1211,27 @@ export function SpecificationEditor() {
             onChange={handleIdsFileImport}
             className="hidden"
           />
+          <input
+            ref={addSpecificationsInputRef}
+            id="add-specifications-file"
+            type="file"
+            accept=".ids,.xml"
+            onChange={handleAddSpecificationsFile}
+            className="hidden"
+          />
         </div>
       </header>
+
+      <EditorBreadcrumb
+        metadata={idsMetadata}
+        nodes={nodes}
+        edges={edges}
+        selectedNode={inspectedNode}
+        unsaved={unsaved}
+        onLocate={handleLocateNode}
+        onOpenBulkEdit={() => setBulkEditOpen(true)}
+        onOpenRevisions={() => setRevisionsOpen(true)}
+      />
 
       {/* Content row - takes remaining space */}
       <ReactFlowProvider>
@@ -1080,6 +1250,8 @@ export function SpecificationEditor() {
                 onNodesDelete={handleNodesDelete}
                 onEdgesDelete={handleEdgesDelete}
                 onDuplicateNodes={duplicateNodes}
+                onDuplicateSelection={duplicateSelection}
+                onDisconnectNodes={disconnectNodes}
                 onAddNode={addNode}
                 pendingSelectionIds={pendingSelectionIds}
                 onPendingSelectionConsumed={() => setPendingSelectionIds(null)}
@@ -1098,7 +1270,7 @@ export function SpecificationEditor() {
             <CustomPanelResizeHandle />
             <Panel defaultSize={30} minSize={20} maxSize={50} className="min-w-0 min-h-0">
               <InspectorPanel
-                selectedNode={selectedNode}
+                selectedNode={inspectedNode}
                 onUpdateNode={updateNodeData}
                 validationState={validationState}
                 onValidateNow={validateNow}
@@ -1123,6 +1295,28 @@ export function SpecificationEditor() {
         onOpenChange={setExportDialogOpen}
         onExport={handleExportWithMetadata}
       />
+      {bulkEditOpen && (
+        <BulkEditDialog
+          nodes={nodes}
+          edges={edges}
+          onApply={(changed) => {
+            takeSnapshot()
+            setNodes(changed)
+          }}
+          onClose={() => setBulkEditOpen(false)}
+        />
+      )}
+      {revisionsOpen && (
+        <RevisionsDialog current={currentState} onRestore={restoreRevision} onClose={() => setRevisionsOpen(false)} />
+      )}
+      {incoming && (
+        <AddSpecificationsDialog
+          fileName={incoming.fileName}
+          graph={incoming.graph}
+          onAdd={(part) => addPart(copyBelow(nodes, part))}
+          onClose={() => setIncoming(null)}
+        />
+      )}
 
       {/* Drop-to-open overlay while an OS file is dragged over the editor (#57) */}
       {isFileDragOver && (

@@ -1,11 +1,6 @@
 import { useState, useCallback } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
-import type { GraphNode, GraphEdge } from './graph-types'
 
-interface HistoryState {
-    nodes: GraphNode[]
-    edges: GraphEdge[]
-}
+const MAX_STATES = 50
 
 interface UseUndoRedoReturn {
     undo: () => void
@@ -15,51 +10,41 @@ interface UseUndoRedoReturn {
     canRedo: boolean
 }
 
-export function useUndoRedo(
-    nodes: GraphNode[],
-    edges: GraphEdge[],
-    setNodes: Dispatch<SetStateAction<GraphNode[]>>,
-    setEdges: Dispatch<SetStateAction<GraphEdge[]>>
-): UseUndoRedoReturn {
-    const [past, setPast] = useState<HistoryState[]>([])
-    const [future, setFuture] = useState<HistoryState[]>([])
+const isSame = <T extends object>(a: T, b: T) =>
+    (Object.keys(a) as (keyof T)[]).every(key => a[key] === b[key])
+
+/**
+ * Undo history over the parts of the editor state in `state`. The parts are
+ * replaced, never mutated, so a snapshot can keep references to them.
+ */
+export function useUndoRedo<T extends object>(state: T, restore: (state: T) => void): UseUndoRedoReturn {
+    const [past, setPast] = useState<T[]>([])
+    const [future, setFuture] = useState<T[]>([])
 
     const takeSnapshot = useCallback(() => {
-        setPast((past) => [
-            ...past.slice(-49), // Keep last 50 states
-            {
-                nodes: JSON.parse(JSON.stringify(nodes)), // Deep clone
-                edges: JSON.parse(JSON.stringify(edges))  // Deep clone
-            }
-        ])
+        setPast((past) => {
+            const last = past[past.length - 1]
+            // One action can ask twice, e.g. when a node is deleted together with its edges
+            return last && isSame(last, state) ? past : [...past.slice(1 - MAX_STATES), state]
+        })
         setFuture([]) // Clear redo on new action
-    }, [nodes, edges])
+    }, [state])
 
     const undo = useCallback(() => {
-        const pastState = past[past.length - 1]
-        if (!pastState) return
-
-        setPast((past) => past.slice(0, -1))
-        setFuture((future) => [{
-            nodes: JSON.parse(JSON.stringify(nodes)),
-            edges: JSON.parse(JSON.stringify(edges))
-        }, ...future])
-        setNodes(pastState.nodes)
-        setEdges(pastState.edges)
-    }, [past, nodes, edges, setNodes, setEdges])
+        const previous = past[past.length - 1]
+        if (!previous) return
+        setPast(past.slice(0, -1))
+        setFuture([state, ...future])
+        restore(previous)
+    }, [past, future, state, restore])
 
     const redo = useCallback(() => {
-        const futureState = future[0]
-        if (!futureState) return
-
-        setFuture((future) => future.slice(1))
-        setPast((past) => [...past, {
-            nodes: JSON.parse(JSON.stringify(nodes)),
-            edges: JSON.parse(JSON.stringify(edges))
-        }])
-        setNodes(futureState.nodes)
-        setEdges(futureState.edges)
-    }, [future, nodes, edges, setNodes, setEdges])
+        const next = future[0]
+        if (!next) return
+        setFuture(future.slice(1))
+        setPast([...past, state])
+        restore(next)
+    }, [past, future, state, restore])
 
     return {
         undo,

@@ -17,6 +17,8 @@ import { RestrictionNode } from "./nodes/restriction-node"
 import { FACET_COLORS } from "@/lib/facet-colors"
 import { CanvasValidationOverlay } from "./canvas-validation-overlay"
 import { CanvasSearch } from "./canvas-search"
+import { edgeTypes } from "./removable-edge"
+import { SelectionToolbar } from "./selection-toolbar"
 import type { ValidationState } from "@/lib/use-ids-validation"
 import type { IFCVersion } from "@/lib/ifc-schema"
 
@@ -35,6 +37,9 @@ interface GraphCanvasProps {
     sourceEdges: GraphEdge[],
     offset?: { x: number; y: number },
   ) => string[]
+  /** Duplicate the nodes; a specification takes its facets along. */
+  onDuplicateSelection?: (nodeIds: string[]) => void
+  onDisconnectNodes?: (nodeIds: string[]) => void
   onAddNode?: (type: string, position: { x: number; y: number }) => void
   /**
    * Newly created nodes that should become the current selection as soon as
@@ -78,7 +83,7 @@ const nodeTypes = {
   restriction: RestrictionNode,
 }
 
-export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMove, onNodeDragStart, onConnect, onNodesDelete, onEdgesDelete, onDuplicateNodes, onAddNode, pendingSelectionIds, onPendingSelectionConsumed, pendingFocusNodeId, onPendingFocusConsumed, onIssueSelect, onLocateNode, validationState, isValidating = false, isValidationDisabled = false, onValidateNow, ifcVersion, arrangeMode = "grouped" }: GraphCanvasProps) {
+export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMove, onNodeDragStart, onConnect, onNodesDelete, onEdgesDelete, onDuplicateNodes, onDuplicateSelection, onDisconnectNodes, onAddNode, pendingSelectionIds, onPendingSelectionConsumed, pendingFocusNodeId, onPendingFocusConsumed, onIssueSelect, onLocateNode, validationState, isValidating = false, isValidationDisabled = false, onValidateNow, ifcVersion, arrangeMode = "grouped" }: GraphCanvasProps) {
   const [showMinimap, setShowMinimap] = useState(true)
   const [focusedSpecTargets, setFocusedSpecTargets] = useState<Record<string, 'applicability' | 'requirements'>>({})
   const [focusedFacetColor, setFocusedFacetColor] = useState<string | null>(null)
@@ -294,6 +299,8 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
   useEffect(() => {
     if (!pendingFocusNodeId) return
     const present = reactFlowNodes.some((n) => n.id === pendingFocusNodeId)
+    // Just added: wait until React Flow has it too
+    if (!present && nodes.some((n) => n.id === pendingFocusNodeId)) return
     if (!present) {
       // Stale id (e.g. node deleted before re-validation). Consume the request
       // so it doesn't stick and a later click on the same id can re-fire.
@@ -308,7 +315,7 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
       padding: 0.5,
     })
     onPendingFocusConsumed?.()
-  }, [pendingFocusNodeId, reactFlowNodes, reactFlowInstance, onPendingFocusConsumed])
+  }, [pendingFocusNodeId, nodes, reactFlowNodes, reactFlowInstance, onPendingFocusConsumed])
 
   const onConnectHandler: OnConnect = useCallback((connection: Connection) => {
     if (connection.source && connection.target) {
@@ -540,6 +547,8 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
     }
   }, [])
 
+  const selectedNodes = reactFlowNodes.filter((n) => n.selected)
+  const selectedIds = selectedNodes.map((n) => n.id)
 
   return (
     <div
@@ -555,6 +564,7 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
         nodes={reactFlowNodes}
         edges={reactFlowEdges.map(e => ({
           ...e,
+          data: { removable: selectedNode?.id === e.source },
           style: {
             ...(e.style || {}),
             strokeDasharray: (selectedNode && (e.source === selectedNode.id)) ? '6 4' : undefined,
@@ -567,6 +577,7 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
         onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         defaultEdgeOptions={{ type: 'default' }}
         connectionLineType={undefined}
         fitView
@@ -609,6 +620,16 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
         {/* In-canvas search: locate specifications/facets in large IDS files (#59) */}
         {onLocateNode && nodes.length > 0 && (
           <CanvasSearch nodes={nodes} onLocate={onLocateNode} />
+        )}
+        {onDuplicateSelection && onDisconnectNodes && onNodesDelete && !isDragging && (
+          <SelectionToolbar
+            nodeIds={selectedIds}
+            specsOnly={selectedNodes.every((n) => n.type === "spec")}
+            connected={edges.some((e) => selectedIds.includes(e.source) || selectedIds.includes(e.target))}
+            onDuplicate={onDuplicateSelection}
+            onDisconnect={onDisconnectNodes}
+            onDelete={onNodesDelete}
+          />
         )}
         {/* Inject focus hint into the spec node via data, so labels highlight */}
         <style>{`/* no-op style tag needed to avoid empty JSX warnings */`}</style>

@@ -44,6 +44,7 @@ export function SpecificationNode({ data, selected }: NodeProps) {
             <FileText className="h-5 w-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Specification</p>
             <h3 className="font-semibold text-sm text-foreground truncate">{nodeData.name}</h3>
             <p className="text-xs text-muted-foreground">{nodeData.ifcVersion}</p>
           </div>

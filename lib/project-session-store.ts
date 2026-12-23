@@ -7,7 +7,7 @@
  * when the tab is closed, which is the appropriate lifetime for unsaved work.
  */
 
-import type { GraphNode, GraphEdge } from "./graph-types"
+import type { GraphNode, GraphEdge, IdsMetadata } from "./graph-types"
 import type { ArrangeMode } from "./node-layout"
 
 const STORAGE_KEY = "idsedit-project-state"
@@ -20,6 +20,10 @@ interface ProjectState {
   // arrange-mode toggle existed) still parse cleanly and fall back to the
   // default "grouped" layout on load.
   arrangeMode?: ArrangeMode
+  // Optional for the same reason
+  idsMetadata?: IdsMetadata | null
+  /** Whether the canvas has changes that are in no exported file. */
+  unsaved?: boolean
 }
 
 let cache: ProjectState | null | undefined = undefined
@@ -66,6 +70,8 @@ export function loadProjectState(): ProjectState | null {
       edges: parsed.edges,
       ifcVersion: parsed.ifcVersion,
       arrangeMode,
+      idsMetadata: typeof parsed.idsMetadata?.title === "string" ? parsed.idsMetadata : null,
+      unsaved: typeof parsed.unsaved === "boolean" ? parsed.unsaved : undefined,
     }
     return cache
   } catch {
@@ -82,11 +88,13 @@ export function saveProjectState(
   edges: GraphEdge[],
   ifcVersion: string,
   arrangeMode?: ArrangeMode,
+  idsMetadata?: IdsMetadata | null,
+  unsaved?: boolean,
 ): void {
   try {
     if (typeof window === "undefined") return
 
-    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode }
+    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved }
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     // Keep cache in sync
     cache = state
