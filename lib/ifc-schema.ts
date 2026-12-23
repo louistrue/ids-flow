@@ -1,8 +1,5 @@
 // IFC Schema definitions and validation with lazy loading
 
-// Browser-compatible imports
-const isServer = typeof window === 'undefined'
-
 export type IFCVersion = "IFC2X3" | "IFC4" | "IFC4X3_ADD2"
 
 export interface IFCEntity {
@@ -409,8 +406,6 @@ export async function getAttributesForEntity(entityName: string, version: IFCVer
 export async function getClassificationSystemsForEntity(entityName: string, version: IFCVersion): Promise<string[]> {
   // For now, return common classification systems
   // In a full implementation, this would filter based on entity applicability
-  // Note: entityName is normalized to uppercase for consistency
-  const normalizedEntityName = entityName.toUpperCase()
   return [
     "OmniClass",
     "Uniclass",
@@ -426,8 +421,6 @@ export async function getClassificationSystemsForEntity(entityName: string, vers
 export async function getMaterialTypesForEntity(entityName: string, version: IFCVersion): Promise<string[]> {
   // For now, return common material types
   // In a full implementation, this would filter based on entity applicability
-  // Note: entityName is normalized to uppercase for consistency
-  const normalizedEntityName = entityName.toUpperCase()
   return [
     "Concrete",
     "Steel",

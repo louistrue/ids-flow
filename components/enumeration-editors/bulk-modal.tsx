@@ -30,7 +30,9 @@ export function BulkEditorModal({ values, onChange, onImport, open, onOpenChange
             setInitialValues(values)
             setTextValue(values.join("\n"))
         }
-    }, [open]) // Remove values dependency to prevent re-initialization
+        // Only on opening: later value changes come from this dialog
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open])
 
     // Derive preview values from textValue (never overwrite textValue from values while open)
     const previewValues = useMemo(() => {

@@ -10,7 +10,7 @@
  */
 
 import { execSync } from 'child_process'
-import { existsSync, mkdirSync } from 'fs'
+import { existsSync, writeFileSync } from 'fs'
 import { join } from 'path'
 
 const sizes = [
@@ -76,7 +76,7 @@ function generateFavicons(sourceImage: string) {
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <image href="/android-chrome-512x512.png" width="512" height="512"/>
 </svg>`
-    require('fs').writeFileSync(svgPath, svgContent)
+    writeFileSync(svgPath, svgContent)
     console.log(`✓ Generated favicon.svg (references PNG)`)
   }
 

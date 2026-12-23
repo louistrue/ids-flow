@@ -38,13 +38,6 @@ type IFCVersion = 'IFC2X3' | 'IFC4' | 'IFC4X3_ADD2'
 const IFC_VERSIONS: IFCVersion[] = ['IFC2X3', 'IFC4', 'IFC4X3_ADD2']
 const OUTPUT_DIR = path.join(__dirname, '../lib/generated/ifc-schema')
 
-// IFC XSD URLs (GitHub sources)
-const IFC_XSD_URLS = {
-    IFC2X3: 'https://raw.githubusercontent.com/buildingSMART/IFC4.3.x-development/master/IFC2x3/FINAL/IFC2X3.xsd',
-    IFC4: 'https://raw.githubusercontent.com/buildingSMART/IFC4.3.x-development/master/IFC4/ADD2_TC1/IFC4.xsd',
-    IFC4X3_ADD2: 'https://raw.githubusercontent.com/buildingSMART/IFC4.3.x-development/master/IFC4x3_ADD2/IFC4X3_ADD2.xsd'
-}
-
 // Property sets from buildingSMART Data Dictionary
 const BSDD_API_BASE = 'https://api.bsdd.buildingsmart.org/api/v1'
 

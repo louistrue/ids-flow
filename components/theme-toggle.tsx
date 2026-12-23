@@ -12,7 +12,7 @@ import {
 import { Monitor, Sun, Moon } from 'lucide-react'
 
 export function ThemeToggle() {
-    const { setTheme, theme, systemTheme } = useTheme()
+    const { setTheme } = useTheme()
 
     return (
         <DropdownMenu>

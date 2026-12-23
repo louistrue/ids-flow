@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react"
 import { ReactFlowProvider } from "@xyflow/react"
-import { Panel, PanelGroup } from "react-resizable-panels"
+import { Group, Panel } from "react-resizable-panels"
 import { CustomPanelResizeHandle } from "@/components/ui/panel-resize-handle"
 import { NodePalette } from "./node-palette"
 import { InspectorPanel } from "./inspector-panel"
@@ -98,7 +98,6 @@ export function SpecificationEditor() {
     validationState,
     validateNow,
     isValidating,
-    hasErrors,
     isDisabled: isValidationDisabled,
   } = useIdsValidation(nodes, edges, ifcVersion)
 
@@ -115,7 +114,8 @@ export function SpecificationEditor() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
         e.preventDefault()
-        e.shiftKey ? redo() : undo()
+        if (e.shiftKey) redo()
+        else undo()
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
         e.preventDefault()
         redo()
@@ -302,7 +302,7 @@ export function SpecificationEditor() {
     // dropped in. Templates always include a spec in nodesToAdd[0].
     const newSpec = nodesToAdd.find((n) => n.type === 'spec')
     if (newSpec) setPendingSelectionIds([newSpec.id])
-  }, [nodes, takeSnapshot])
+  }, [nodes, edges, takeSnapshot])
 
   const cloneAsProfile = useCallback(() => {
     if (!selectedNode || selectedNode.type !== "spec") return
@@ -1067,8 +1067,8 @@ export function SpecificationEditor() {
       <ReactFlowProvider>
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <NodePalette onAddNode={addNode} ifcVersion={ifcVersion} />
-          <PanelGroup direction="horizontal" className="flex-1 min-w-0">
-            <Panel defaultSize={70} minSize={30} className="relative min-h-0">
+          <Group orientation="horizontal" className="flex-1 min-w-0">
+            <Panel defaultSize="70%" minSize="30%" className="relative min-h-0">
               <GraphCanvas
                 nodes={nodes}
                 edges={edges}
@@ -1096,7 +1096,7 @@ export function SpecificationEditor() {
               />
             </Panel>
             <CustomPanelResizeHandle />
-            <Panel defaultSize={30} minSize={20} maxSize={50} className="min-w-0 min-h-0">
+            <Panel defaultSize="30%" minSize="20%" maxSize="50%" className="min-w-0 min-h-0">
               <InspectorPanel
                 selectedNode={selectedNode}
                 onUpdateNode={updateNodeData}
@@ -1112,7 +1112,7 @@ export function SpecificationEditor() {
                 activeIssueField={activeIssueField}
               />
             </Panel>
-          </PanelGroup>
+          </Group>
         </div>
       </ReactFlowProvider>
 

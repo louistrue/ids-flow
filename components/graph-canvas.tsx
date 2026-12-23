@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useMemo, useEffect, useState, useRef } from "react"
-import { ReactFlow, Background, BackgroundVariant, Controls, MiniMap, useNodesState, useEdgesState, useReactFlow, useUpdateNodeInternals, type Node, type Edge, type Connection, type OnConnect, type OnNodesChange, type OnEdgesChange, NodeChange, EdgeChange } from "@xyflow/react"
+import { ReactFlow, Background, BackgroundVariant, Controls, MiniMap, useNodesState, useEdgesState, useReactFlow, useUpdateNodeInternals, type Node, type Edge, type Connection, type OnConnect, type OnNodesChange, type OnEdgesChange } from "@xyflow/react"
 import { Map as MapIcon } from "lucide-react"
 import type { GraphNode, GraphEdge } from "@/lib/graph-types"
 import type { ArrangeMode } from "@/lib/node-layout"
@@ -229,7 +229,9 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
         }
       })
     })
-  }, [baseNodes]) // Only depend on baseNodes, not on isDragging state changes
+    // Only when the nodes change, not when dragging or focus does
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseNodes])
 
   // Update only the spec nodes' highlight data on focus changes.
   // Skipping non-spec nodes avoids creating new object refs for every node on

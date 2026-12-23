@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { Node } from "@xyflow/react"
-import type { NodeData, GraphNode, GraphEdge } from "@/lib/graph-types"
+import type { GraphNode, GraphEdge } from "@/lib/graph-types"
 import { Textarea } from "@/components/ui/textarea"
 import { Upload, FileText, X } from "lucide-react"
 import { EnumerationChipsEditor } from "@/components/enumeration-editors/chips-editor"
@@ -39,8 +39,7 @@ import {
   addCustomPropertySet,
   addCustomProperty,
   getCustomProperties,
-  isCustomPropertySet,
-  type CustomPropertySet
+  isCustomPropertySet
 } from "@/lib/custom-schema-store"
 import type { ValidationState } from "@/lib/use-ids-validation"
 import type { ValidationIssue } from "@/lib/ids-client-validation"
