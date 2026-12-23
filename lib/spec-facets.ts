@@ -1,3 +1,4 @@
+import { getFieldRestriction, restrictionKey } from "./field-restrictions"
 import type { EntityNodeData, GraphEdge, GraphNode, RestrictionNodeData } from "./graph-types"
 
 export type SpecSection = "applicability" | "requirements"
@@ -56,6 +57,7 @@ export interface EntityFacet {
   names: string[]
   nameRestriction?: GraphNode
   predefinedType: string
+  predefinedTypeRestriction?: RestrictionNodeData
   instructions: string[]
 }
 
@@ -70,6 +72,9 @@ export function getEntityNames(data: Partial<EntityNodeData>, restriction?: Rest
       .filter(Boolean),
   )
 }
+
+const typeKeyOf = (restriction: RestrictionNodeData | undefined, predefinedType: string) =>
+  restriction ? restrictionKey(restriction) : predefinedType
 
 /**
  * Combine the entity nodes of one section into as few IDS entity facets as
@@ -91,20 +96,23 @@ export function mergeEntityFacets(facets: SectionFacet[]): EntityFacet[] {
     const restrictionData = restriction?.data as RestrictionNodeData | undefined
     // "None" was stored by the predefined type dropdown in earlier versions.
     const predefinedType = !data.predefinedType || data.predefinedType === "None" ? "" : data.predefinedType
+    const predefinedTypeRestriction = getFieldRestriction(data, "predefinedType")
+    const typeKey = typeKeyOf(predefinedTypeRestriction, predefinedType)
     const instructions = data.instructions ? [data.instructions] : []
 
-    if (restriction && restrictionData?.restrictionType !== "enumeration") {
-      merged.push({ names: [], nameRestriction: restriction, predefinedType, instructions })
+    if (restriction && (restrictionData?.restrictionType !== "enumeration" || restrictionData.additional)) {
+      merged.push({ names: [], nameRestriction: restriction, predefinedType, predefinedTypeRestriction, instructions })
       continue
     }
 
     const names = getEntityNames(data, restrictionData)
-    const match = merged.find(m => !m.nameRestriction && m.predefinedType === predefinedType)
+    const match = merged.find(m =>
+      !m.nameRestriction && typeKeyOf(m.predefinedTypeRestriction, m.predefinedType) === typeKey)
     if (match) {
       match.names = unique([...match.names, ...names])
       match.instructions = unique([...match.instructions, ...instructions])
     } else {
-      merged.push({ names, predefinedType, instructions })
+      merged.push({ names, predefinedType, predefinedTypeRestriction, instructions })
     }
   }
 

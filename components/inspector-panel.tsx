@@ -9,12 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { Node } from "@xyflow/react"
 import type { GraphNode, GraphEdge } from "@/lib/graph-types"
 import { Textarea } from "@/components/ui/textarea"
-import { Upload, FileText, X } from "lucide-react"
-import { EnumerationChipsEditor } from "@/components/enumeration-editors/chips-editor"
-import { EnumerationListEditor } from "@/components/enumeration-editors/list-editor"
-import { BulkEditorModal } from "@/components/enumeration-editors/bulk-modal"
-import { EnumerationImportDialog } from "@/components/enumeration-editors/import-dialog"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { X } from "lucide-react"
+import { RestrictableField } from "@/components/restrictable-field"
+import { RestrictionEditor } from "@/components/restriction-editor"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
@@ -228,7 +225,7 @@ function isInRequirementsSection(nodeId: string, edges: GraphEdge[]): boolean {
 }
 
 // Cardinality selector component for requirement facets
-function CardinalitySelector({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
+function CardinalitySelector({ value, onChange, allowOptional = true }: { value?: string; onChange: (value: string) => void; allowOptional?: boolean }) {
   return (
     <div className="space-y-2">
       <Label htmlFor="cardinality" className="text-sidebar-foreground">
@@ -248,12 +245,14 @@ function CardinalitySelector({ value, onChange }: { value?: string; onChange: (v
               <span className="text-xs text-muted-foreground">Must have this</span>
             </div>
           </SelectItem>
-          <SelectItem value="optional">
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="text-xs">Optional</Badge>
-              <span className="text-xs text-muted-foreground">May have this</span>
-            </div>
-          </SelectItem>
+          {(allowOptional || value === "optional") && (
+            <SelectItem value="optional">
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="text-xs">Optional</Badge>
+                <span className="text-xs text-muted-foreground">May have this</span>
+              </div>
+            </SelectItem>
+          )}
           <SelectItem value="prohibited">
             <div className="flex items-center gap-2">
               <Badge variant="destructive" className="text-xs">Prohibited</Badge>
@@ -263,7 +262,9 @@ function CardinalitySelector({ value, onChange }: { value?: string; onChange: (v
         </SelectContent>
       </Select>
       <p className="text-xs text-muted-foreground">
-        Defines whether this requirement is required, optional, or prohibited
+        {allowOptional
+          ? "Defines whether this requirement is required, optional, or prohibited"
+          : "Defines whether this requirement is required or prohibited. IDS has no optional Part Of."}
       </p>
     </div>
   )
@@ -506,7 +507,7 @@ export function InspectorPanel({
             {selectedNode.type === "classification" && <ClassificationFields node={selectedNode} onChange={handleChange} ifcVersion={ifcVersion} nodes={nodes} edges={edges} onConvertValueToRestriction={onConvertValueToRestriction} />}
             {selectedNode.type === "material" && <MaterialFields node={selectedNode} onChange={handleChange} ifcVersion={ifcVersion} nodes={nodes} edges={edges} onConvertValueToRestriction={onConvertValueToRestriction} />}
             {selectedNode.type === "partOf" && <PartOfFields node={selectedNode} onChange={handleChange} ifcVersion={ifcVersion} nodes={nodes} edges={edges} />}
-            {selectedNode.type === "restriction" && <RestrictionFields node={selectedNode} onChange={handleChange} ifcVersion={ifcVersion} />}
+            {selectedNode.type === "restriction" && <RestrictionEditor data={selectedNode.data} onChange={handleChange} />}
           </FieldIssueContext.Provider>
         </div>
       </ScrollArea>
@@ -538,6 +539,9 @@ function SpecificationFields({ node, onChange, ifcVersion }: { node: Node<any>; 
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            {data.ifcVersion?.includes(" ") && (
+              <SelectItem value={data.ifcVersion}>{data.ifcVersion.split(/\s+/).join(" + ")}</SelectItem>
+            )}
             <SelectItem value="IFC2X3">IFC2x3</SelectItem>
             <SelectItem value="IFC4">IFC4</SelectItem>
             <SelectItem value="IFC4X3_ADD2">IFC4X3 ADD2</SelectItem>
@@ -590,6 +594,19 @@ function SpecificationFields({ node, onChange, ifcVersion }: { node: Node<any>; 
         <p className="text-xs text-muted-foreground">
           Defines whether matching entities are required, optional, or prohibited in the model
         </p>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="requirementsDescription" className="text-sidebar-foreground">
+          Requirements Description (Optional)
+        </Label>
+        <Textarea
+          id="requirementsDescription"
+          value={data.requirementsDescription || ""}
+          onChange={(e) => onChange("requirementsDescription", e.target.value)}
+          placeholder="What the requirements ask for, in words"
+          className="bg-input border-border text-foreground min-h-[60px]"
+        />
       </div>
 
       <CollapsibleSection title="IDS Metadata (Optional)">
@@ -799,6 +816,8 @@ function EntityFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
               : "An element matches if it is any of the listed entities."}
         </p>
       </div>
+      <FieldIssueWrap field="predefinedType">
+      <RestrictableField data={data} field="predefinedType" label="Predefined Type" onChange={onChange}>
       {predefinedTypeOptions.length > 0 && (
         <div className="space-y-2">
           <Label htmlFor="predefinedType" className="text-sidebar-foreground">
@@ -822,6 +841,8 @@ function EntityFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
           </Select>
         </div>
       )}
+      </RestrictableField>
+      </FieldIssueWrap>
       {inRequirements && (
         <>
           <p className="text-xs text-muted-foreground">
@@ -973,6 +994,7 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
   return (
     <>
       <FieldIssueWrap field="propertySet">
+      <RestrictableField data={data} field="propertySet" label="Property Set" onChange={onChange}>
       <div className="space-y-2">
         <Label htmlFor="propertySet" className="text-sidebar-foreground">
           Property Set
@@ -1033,8 +1055,10 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
           }}
         />
       </div>
+      </RestrictableField>
       </FieldIssueWrap>
       <FieldIssueWrap field="baseName">
+      <RestrictableField data={data} field="baseName" label="Base Name" onChange={onChange}>
       <div className="space-y-2">
         <Label htmlFor="baseName" className="text-sidebar-foreground">
           Base Name
@@ -1064,9 +1088,10 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
           maxHeight={300}
           allowCustom={true}
           onCreateOption={(name) => {
+            onChange("baseName", name)
+            // Without a single property set there is no list to add the property to
             if (data.propertySet) {
               addCustomProperty(data.propertySet, name)
-              onChange("baseName", name)
 
               // Update properties list to include new custom property
               const updatedProperties = getCustomProperties(data.propertySet)
@@ -1082,6 +1107,7 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
           }}
         />
       </div>
+      </RestrictableField>
       </FieldIssueWrap>
       <FieldIssueWrap field="dataType">
       <div className="space-y-2">
@@ -1259,6 +1285,8 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
 
   return (
     <>
+      <FieldIssueWrap field="name">
+      <RestrictableField data={data} field="name" label="Attribute Name" onChange={onChange}>
       <div className="space-y-2">
         <Label htmlFor="attribute-name" className="text-sidebar-foreground">
           Attribute Name
@@ -1291,6 +1319,8 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
           />
         )}
       </div>
+      </RestrictableField>
+      </FieldIssueWrap>
       <div className="space-y-2">
         <Label htmlFor="attribute-value" className="text-sidebar-foreground">
           Value (Optional)
@@ -1344,6 +1374,8 @@ function ClassificationFields({ node, onChange, ifcVersion, nodes, edges, onConv
 
   return (
     <>
+      <FieldIssueWrap field="system">
+      <RestrictableField data={data} field="system" label="Classification System" onChange={onChange}>
       <div className="space-y-2">
         <Label htmlFor="classification-system" className="text-sidebar-foreground">
           Classification System <span className="text-muted-foreground font-normal">(Optional)</span>
@@ -1359,6 +1391,8 @@ function ClassificationFields({ node, onChange, ifcVersion, nodes, edges, onConv
           Leave empty to match any classification (any system). Type any string, the IDS schema doesn&apos;t constrain the system name.
         </p>
       </div>
+      </RestrictableField>
+      </FieldIssueWrap>
       <div className="space-y-2">
         <Label htmlFor="classification-value" className="text-sidebar-foreground">
           Classification Code (Optional)
@@ -1524,14 +1558,13 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
   useEffect(() => {
     const loadSpatialRelations = async () => {
       try {
-        // Always return all valid IDS PartOf relations regardless of entity context
+        // Always return all valid IDS PartOf relations (openings: one value for both relations) regardless of entity context
         const allRelations = [
           "IFCRELAGGREGATES",
           "IFCRELASSIGNSTOGROUP",
           "IFCRELCONTAINEDINSPATIALSTRUCTURE",
           "IFCRELNESTS",
-          "IFCRELVOIDSELEMENT",
-          "IFCRELFILLSELEMENT"
+          "IFCRELVOIDSELEMENT IFCRELFILLSELEMENT"
         ]
         const relationOptions: SearchableSelectOption[] = allRelations.map(relation => ({
           value: relation,
@@ -1553,6 +1586,8 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
 
   return (
     <>
+      <FieldIssueWrap field="entity">
+      <RestrictableField data={data} field="entity" label="Entity Type" onChange={onChange}>
       <div className="space-y-2">
         <Label htmlFor="partof-entity" className="text-sidebar-foreground">
           Entity Type
@@ -1570,6 +1605,24 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
           disabled={entitiesLoading}
         />
       </div>
+      </RestrictableField>
+      </FieldIssueWrap>
+      <FieldIssueWrap field="predefinedType">
+      <RestrictableField data={data} field="predefinedType" label="Predefined Type" onChange={onChange}>
+      <div className="space-y-2">
+        <Label htmlFor="partof-predefined-type" className="text-sidebar-foreground">
+          Predefined Type (Optional)
+        </Label>
+        <Input
+          id="partof-predefined-type"
+          value={data.predefinedType || ""}
+          onChange={(e) => onChange("predefinedType", e.target.value)}
+          placeholder="Any, or e.g. GIRDER"
+          className="bg-input border-border text-foreground font-mono"
+        />
+      </div>
+      </RestrictableField>
+      </FieldIssueWrap>
       <div className="space-y-2">
         <Label htmlFor="partof-relation" className="text-sidebar-foreground">
           Relation Type (Optional)
@@ -1578,7 +1631,7 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
         {relationOptions.length > 0 ? (
           <SearchableSelect
             options={relationOptions}
-            value={data.relation || ""}
+            value={/^IFCREL(VOIDS|FILLS)ELEMENT$/.test(data.relation) ? "IFCRELVOIDSELEMENT IFCRELFILLSELEMENT" : data.relation || ""}
             onValueChange={(value) => onChange("relation", value)}
             placeholder="Search relations..."
             searchPlaceholder="Search relations..."
@@ -1600,8 +1653,7 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
               <SelectItem value="IFCRELASSIGNSTOGROUP">IFCRELASSIGNSTOGROUP</SelectItem>
               <SelectItem value="IFCRELCONTAINEDINSPATIALSTRUCTURE">IFCRELCONTAINEDINSPATIALSTRUCTURE</SelectItem>
               <SelectItem value="IFCRELNESTS">IFCRELNESTS</SelectItem>
-              <SelectItem value="IFCRELVOIDSELEMENT">IFCRELVOIDSELEMENT</SelectItem>
-              <SelectItem value="IFCRELFILLSELEMENT">IFCRELFILLSELEMENT</SelectItem>
+              <SelectItem value="IFCRELVOIDSELEMENT IFCRELFILLSELEMENT">IFCRELVOIDSELEMENT IFCRELFILLSELEMENT</SelectItem>
             </SelectContent>
           </Select>
         )}
@@ -1609,6 +1661,7 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
       {inRequirements && (
         <CardinalitySelector
           value={data.cardinality}
+          allowOptional={false}
           onChange={(value) => onChange("cardinality", value)}
         />
       )}
@@ -1628,182 +1681,6 @@ function PartOfFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
           </div>
         )}
       </CollapsibleSection>
-    </>
-  )
-}
-
-function RestrictionFields({ node, onChange, ifcVersion }: { node: Node<any>; onChange: (field: string, value: any) => void; ifcVersion: IFCVersion }) {
-  const data = node.data as any // Type assertion for now
-  const [enumerationMode, setEnumerationMode] = useState<"chips" | "list">("chips")
-  const [showImportDialog, setShowImportDialog] = useState(false)
-  const [showBulkModal, setShowBulkModal] = useState(false)
-
-  return (
-    <>
-      <div className="space-y-2">
-        <Label htmlFor="restriction-type" className="text-sidebar-foreground">
-          Restriction Type
-        </Label>
-        <Select
-          value={data.restrictionType || ""}
-          onValueChange={(value) => onChange("restrictionType", value)}
-        >
-          <SelectTrigger className="bg-input border-border text-foreground font-mono">
-            <SelectValue placeholder="Select restriction type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="enumeration">Enumeration</SelectItem>
-            <SelectItem value="pattern">Pattern</SelectItem>
-            <SelectItem value="bounds">Bounds</SelectItem>
-            <SelectItem value="length">Length</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {data.restrictionType === "enumeration" && (
-        <div className="space-y-4">
-          {/* View selector */}
-          <Tabs value={enumerationMode} onValueChange={(value) => setEnumerationMode(value as "chips" | "list")} className="w-full">
-            <TabsList className="grid w-full grid-cols-2 min-w-0">
-              <TabsTrigger value="chips" className="min-w-0">
-                Chips ({data.values?.length || 0})
-              </TabsTrigger>
-              <TabsTrigger value="list" className="min-w-0">
-                List
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="chips" className="mt-4">
-              <EnumerationChipsEditor
-                values={data.values || []}
-                onChange={(values) => onChange("values", values)}
-              />
-            </TabsContent>
-
-            <TabsContent value="list" className="mt-4">
-              <EnumerationListEditor
-                values={data.values || []}
-                onChange={(values) => onChange("values", values)}
-              />
-            </TabsContent>
-          </Tabs>
-
-          {/* Action buttons */}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowImportDialog(true)}
-            >
-              <Upload className="h-4 w-4 mr-1" />
-              Import Values
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowBulkModal(true)}
-            >
-              <FileText className="h-4 w-4 mr-1" />
-              Bulk Edit
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {data.restrictionType === "pattern" && (
-        <div className="space-y-2">
-          <Label htmlFor="restriction-pattern" className="text-sidebar-foreground">
-            Pattern (Regex)
-          </Label>
-          <Input
-            id="restriction-pattern"
-            value={data.pattern || ""}
-            onChange={(e) => onChange("pattern", e.target.value)}
-            placeholder="^[A-Z][0-9]+$"
-            className="bg-input border-border text-foreground font-mono"
-          />
-        </div>
-      )}
-
-      {data.restrictionType === "bounds" && (
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-2">
-            <Label htmlFor="restriction-min" className="text-sidebar-foreground">
-              Min Value
-            </Label>
-            <Input
-              id="restriction-min"
-              value={data.minValue || ""}
-              onChange={(e) => onChange("minValue", e.target.value)}
-              placeholder="0"
-              className="bg-input border-border text-foreground"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="restriction-max" className="text-sidebar-foreground">
-              Max Value
-            </Label>
-            <Input
-              id="restriction-max"
-              value={data.maxValue || ""}
-              onChange={(e) => onChange("maxValue", e.target.value)}
-              placeholder="100"
-              className="bg-input border-border text-foreground"
-            />
-          </div>
-        </div>
-      )}
-
-      {data.restrictionType === "length" && (
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-2">
-            <Label htmlFor="restriction-min-length" className="text-sidebar-foreground">
-              Min Length
-            </Label>
-            <Input
-              id="restriction-min-length"
-              value={data.minLength || ""}
-              onChange={(e) => onChange("minLength", e.target.value)}
-              placeholder="1"
-              className="bg-input border-border text-foreground"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="restriction-max-length" className="text-sidebar-foreground">
-              Max Length
-            </Label>
-            <Input
-              id="restriction-max-length"
-              value={data.maxLength || ""}
-              onChange={(e) => onChange("maxLength", e.target.value)}
-              placeholder="255"
-              className="bg-input border-border text-foreground"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Import Dialog */}
-      {showImportDialog && (
-        <EnumerationImportDialog
-          onImport={(values) => {
-            onChange("values", values)
-            setShowImportDialog(false)
-          }}
-          onClose={() => setShowImportDialog(false)}
-        />
-      )}
-
-      {/* Bulk Editor Modal */}
-      {showBulkModal && (
-        <BulkEditorModal
-          values={data.values || []}
-          onChange={(values) => onChange("values", values)}
-          onImport={(importedValues) => onChange("values", importedValues)}
-          open={showBulkModal}
-          onOpenChange={setShowBulkModal}
-        />
-      )}
     </>
   )
 }

@@ -1,65 +1,64 @@
-import { useState, useCallback } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
-import type { GraphNode, GraphEdge } from './graph-types'
+import { useState, useCallback, useRef } from 'react'
 
-interface HistoryState {
-    nodes: GraphNode[]
-    edges: GraphEdge[]
-}
+const MAX_STATES = 50
+/** Pause in milliseconds after which typing in the same field starts a new step. */
+const TYPING_PAUSE = 1000
 
 interface UseUndoRedoReturn {
     undo: () => void
     redo: () => void
-    takeSnapshot: () => void
+    /**
+     * Keep the current state before it changes. Edits that name the same field
+     * in quick succession are one step.
+     */
+    takeSnapshot: (field?: string) => void
     canUndo: boolean
     canRedo: boolean
 }
 
-export function useUndoRedo(
-    nodes: GraphNode[],
-    edges: GraphEdge[],
-    setNodes: Dispatch<SetStateAction<GraphNode[]>>,
-    setEdges: Dispatch<SetStateAction<GraphEdge[]>>
-): UseUndoRedoReturn {
-    const [past, setPast] = useState<HistoryState[]>([])
-    const [future, setFuture] = useState<HistoryState[]>([])
+const isSame = <T extends object>(a: T, b: T) =>
+    (Object.keys(a) as (keyof T)[]).every(key => a[key] === b[key])
 
-    const takeSnapshot = useCallback(() => {
-        setPast((past) => [
-            ...past.slice(-49), // Keep last 50 states
-            {
-                nodes: JSON.parse(JSON.stringify(nodes)), // Deep clone
-                edges: JSON.parse(JSON.stringify(edges))  // Deep clone
-            }
-        ])
+/**
+ * Undo history over the parts of the editor state in `state`. The parts are
+ * replaced, never mutated, so a snapshot can keep references to them.
+ */
+export function useUndoRedo<T extends object>(state: T, restore: (state: T) => void): UseUndoRedoReturn {
+    const [past, setPast] = useState<T[]>([])
+    const [future, setFuture] = useState<T[]>([])
+
+    const typing = useRef({ field: '', time: 0 })
+
+    const takeSnapshot = useCallback((field = '') => {
+        const { field: lastField, time } = typing.current
+        typing.current = { field, time: Date.now() }
+        if (field && field === lastField && Date.now() - time < TYPING_PAUSE) return
+
+        setPast((past) => {
+            const last = past[past.length - 1]
+            // One action can ask twice, e.g. when a node is deleted together with its edges
+            return last && isSame(last, state) ? past : [...past.slice(1 - MAX_STATES), state]
+        })
         setFuture([]) // Clear redo on new action
-    }, [nodes, edges])
+    }, [state])
 
     const undo = useCallback(() => {
-        const pastState = past[past.length - 1]
-        if (!pastState) return
-
-        setPast((past) => past.slice(0, -1))
-        setFuture((future) => [{
-            nodes: JSON.parse(JSON.stringify(nodes)),
-            edges: JSON.parse(JSON.stringify(edges))
-        }, ...future])
-        setNodes(pastState.nodes)
-        setEdges(pastState.edges)
-    }, [past, nodes, edges, setNodes, setEdges])
+        const previous = past[past.length - 1]
+        if (!previous) return
+        typing.current.field = ''
+        setPast(past.slice(0, -1))
+        setFuture([state, ...future])
+        restore(previous)
+    }, [past, future, state, restore])
 
     const redo = useCallback(() => {
-        const futureState = future[0]
-        if (!futureState) return
-
-        setFuture((future) => future.slice(1))
-        setPast((past) => [...past, {
-            nodes: JSON.parse(JSON.stringify(nodes)),
-            edges: JSON.parse(JSON.stringify(edges))
-        }])
-        setNodes(futureState.nodes)
-        setEdges(futureState.edges)
-    }, [future, nodes, edges, setNodes, setEdges])
+        const next = future[0]
+        if (!next) return
+        typing.current.field = ''
+        setFuture(future.slice(1))
+        setPast([...past, state])
+        restore(next)
+    }, [past, future, state, restore])
 
     return {
         undo,

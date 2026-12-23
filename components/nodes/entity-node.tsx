@@ -4,6 +4,7 @@ import { Handle } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Box } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
+import { describeField } from "@/lib/field-restrictions"
 import type { EntityNodeData } from "@/lib/graph-types"
 import type { FacetNodeProps } from "./facet-node-props"
 import { getEntityNames } from "@/lib/spec-facets"
@@ -14,7 +15,7 @@ export function EntityNode({ data, selected }: FacetNodeProps<EntityNodeData>) {
   const showCardinality = data.isInRequirements === true
   const names = getEntityNames(data)
   const [name, ...alternatives] = names
-  const predefinedType = data.predefinedType === "None" ? "" : data.predefinedType
+  const predefinedType = data.predefinedType === "None" ? "" : describeField(data, "predefinedType")
 
   return (
     <Card

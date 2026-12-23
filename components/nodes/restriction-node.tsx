@@ -4,34 +4,20 @@ import { Handle, Position } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Filter } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
+import { describeRestriction } from "@/lib/field-restrictions"
 import type { RestrictionNodeData } from "@/lib/graph-types"
 import type { FacetNodeProps } from "./facet-node-props"
 
+function getSummary(data: RestrictionNodeData): string {
+    const count = data.restrictionType === "enumeration" ? data.values?.length ?? 0 : 0
+    return count > 3 && !data.additional ? `${count} values` : describeRestriction(data)
+}
+
 export function RestrictionNode({ data, selected }: FacetNodeProps<RestrictionNodeData>) {
     const facet = getFacet("restriction")
-    const getRestrictionSummary = () => {
-        switch (data.restrictionType) {
-            case "enumeration":
-                const values = data.values ?? []
-                const count = values.length
-                if (count === 0) return "No values"
-                if (count === 1) return `1 value: ${values[0]}`
-                if (count <= 3) return `${count} values: ${values.join(", ")}`
-                return `${count} values`
-            case "pattern":
-                return `Pattern: ${data.pattern || "regex"}`
-            case "bounds":
-                return `Min: ${data.minValue || "?"}, Max: ${data.maxValue || "?"}`
-            case "length":
-                return `Length: ${data.minLength || "?"}-${data.maxLength || "?"}`
-            default:
-                return "Restriction"
-        }
-    }
-
     return (
         <Card
-            className={`min-w-[200px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
+            className={`min-w-[200px] max-w-[320px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
         >
             <div className="p-3">
                 <div className="flex items-center gap-2 mb-2">
@@ -44,7 +30,7 @@ export function RestrictionNode({ data, selected }: FacetNodeProps<RestrictionNo
                     <p className="text-xs text-muted-foreground font-mono">Restriction</p>
                     <p className="text-xs text-muted-foreground">
                         <span className={facet.text}>Constraint:</span>
-                        <span className="ml-2 text-foreground">{getRestrictionSummary()}</span>
+                        <span className="ml-2 text-foreground">{getSummary(data)}</span>
                     </p>
                 </div>
             </div>

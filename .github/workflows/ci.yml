@@ -28,3 +28,25 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+
+  official-samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get install -y -qq libxml2-utils
+      - run: scripts/fetch-ids-corpus.sh "$RUNNER_TEMP/samples"
+      - name: Samples keep their meaning
+        run: pnpm --silent exec tsx scripts/check-ids-corpus.ts "$RUNNER_TEMP/samples/ids/Documentation" "$RUNNER_TEMP/exports"
+      - name: Every export is valid IDS
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm --silent exec tsx scripts/check-ids-corpus.ts test-fixtures "$RUNNER_TEMP/exports"
+          xmllint --nonet --noout --schema "$RUNNER_TEMP/samples/xsd/ids.xsd" "$RUNNER_TEMP"/exports/*.ids 2>&1 | grep -v ' validates$' || true
+          xmllint --nonet --noout --schema "$RUNNER_TEMP/samples/xsd/ids.xsd" "$RUNNER_TEMP"/exports/*.ids 2> /dev/null

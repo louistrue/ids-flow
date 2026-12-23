@@ -1,7 +1,7 @@
 import { create } from "xmlbuilder2"
 import type { GraphNode, GraphEdge, Cardinality, IdsMetadata, RestrictionNodeData } from "./graph-types"
-import { normalizePropertyName } from "./ifc-schema"
 import { xsdBaseFor } from "./xsd-base"
+import { getFieldRestriction, getPatterns } from "./field-restrictions"
 import { getSectionFacets, mergeEntityFacets, type EntityFacet, type SectionFacet } from "./spec-facets"
 
 export interface ConvertOptions {
@@ -77,7 +77,7 @@ function buildIdsInfo(root: any, options: ConvertOptions, fallbackSpec: GraphNod
   const specData = fallbackSpec.data as any
 
   // Title (required) - use metadata, then spec name, then default
-  const title = metadata?.title || specData.name || "Untitled IDS"
+  const title = metadata ? metadata.title : specData.name || "Untitled IDS"
   info.ele("ids:title").txt(title)
 
   // Optional metadata fields
@@ -89,8 +89,9 @@ function buildIdsInfo(root: any, options: ConvertOptions, fallbackSpec: GraphNod
     info.ele("ids:version").txt(metadata.version)
   }
 
-  if (metadata?.description || specData.description) {
-    info.ele("ids:description").txt(metadata?.description || specData.description)
+  const description = metadata ? metadata.description : specData.description
+  if (description) {
+    info.ele("ids:description").txt(description)
   }
 
   // Author (optional - only include if provided, must be valid email format per XSD pattern: [^@]+@[^\.]+\..+)
@@ -214,13 +215,20 @@ function buildFacet(node: GraphNode, restriction: GraphNode | undefined, parent:
     case 'material':
       return buildMaterialFacet(node, restriction, parent, cardinality)
     case 'partOf':
-      return buildPartOfFacet(node, parent, cardinality)
+      return buildPartOfFacet(node, restriction, parent, cardinality)
   }
 }
 
 // Helper function to create ids:simpleValue elements
 function idsSimple(parent: any, tag: string, text: string) {
   parent.ele(tag).ele("ids:simpleValue").txt(text)
+}
+
+/** A field that holds one exact text or a restriction. */
+function buildField(parent: any, tag: string, data: any, field: string, text: string) {
+  const restriction = getFieldRestriction(data, field)
+  if (restriction) buildRestriction(parent.ele(tag), restriction)
+  else idsSimple(parent, tag, text)
 }
 
 /** The attributes only requirement facets may carry. */
@@ -236,7 +244,7 @@ function requirementAttrs(data: any, cardinality?: string, withUri = false): Rec
 /** The optional ids:value of a facet: the attached restriction, else the plain value. */
 function buildValue(parent: any, data: any, restriction?: GraphNode, dataType?: string) {
   if (restriction) {
-    buildValueRestriction(parent.ele("ids:value"), restriction, dataType)
+    buildRestriction(parent.ele("ids:value"), restriction.data as RestrictionNodeData, dataType)
   } else if (data.value) {
     idsSimple(parent, "ids:value", data.value)
   }
@@ -248,7 +256,7 @@ function buildEntityFacet(facet: EntityFacet, parent: any, inRequirements = fals
   const entity = parent.ele("ids:entity", instructions ? { instructions } : {})
 
   if (facet.nameRestriction) {
-    buildValueRestriction(entity.ele("ids:name"), facet.nameRestriction)
+    buildRestriction(entity.ele("ids:name"), facet.nameRestriction.data as RestrictionNodeData)
   } else if (facet.names.length > 1) {
     const restriction = entity.ele("ids:name").ele("xs:restriction", { base: "xs:string" })
     facet.names.forEach(value => restriction.ele("xs:enumeration", { value }))
@@ -256,7 +264,9 @@ function buildEntityFacet(facet: EntityFacet, parent: any, inRequirements = fals
     idsSimple(entity, "ids:name", facet.names[0] ?? "")
   }
 
-  if (facet.predefinedType) {
+  if (facet.predefinedTypeRestriction) {
+    buildRestriction(entity.ele("ids:predefinedType"), facet.predefinedTypeRestriction)
+  } else if (facet.predefinedType) {
     idsSimple(entity, "ids:predefinedType", facet.predefinedType)
   }
 }
@@ -268,15 +278,15 @@ function buildPropertyFacet(node: GraphNode, restriction: GraphNode | undefined,
     ...(data.dataType && { dataType: data.dataType }),
     ...requirementAttrs(data, cardinality, true),
   })
-  idsSimple(prop, "ids:propertySet", data.propertySet)
-  idsSimple(prop, "ids:baseName", normalizePropertyName(data.baseName))
+  buildField(prop, "ids:propertySet", data, "propertySet", data.propertySet)
+  buildField(prop, "ids:baseName", data, "baseName", data.baseName)
   buildValue(prop, data, restriction, data.dataType)
 }
 
 function buildAttributeFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
   const attr = parent.ele("ids:attribute", requirementAttrs(data, cardinality))
-  idsSimple(attr, "ids:name", data.name)
+  buildField(attr, "ids:name", data, "name", data.name)
   buildValue(attr, data, restriction)
 }
 
@@ -291,8 +301,8 @@ function buildClassificationFacet(node: GraphNode, restriction: GraphNode | unde
   // when the user wants "match any classification". Emit a pattern restriction
   // that matches any non-empty string — this is unambiguously "any system"
   // (an empty <simpleValue/> would be a literal empty-string match).
-  if (data.system) {
-    idsSimple(cls, "ids:system", data.system)
+  if (data.system || getFieldRestriction(data, "system")) {
+    buildField(cls, "ids:system", data, "system", data.system)
   } else {
     const sysEl = cls.ele("ids:system")
     const sysRestriction = sysEl.ele("xs:restriction", { base: "xs:string" })
@@ -305,14 +315,22 @@ function buildMaterialFacet(node: GraphNode, restriction: GraphNode | undefined,
   buildValue(parent.ele("ids:material", requirementAttrs(data, cardinality, true)), data, restriction)
 }
 
-function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string) {
+// The XSD knows the two relations around openings only as a pair.
+const OPENING_RELATIONS = "IFCRELVOIDSELEMENT IFCRELFILLSELEMENT"
+
+function buildPartOfFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
+  const relation = OPENING_RELATIONS.split(" ").includes(data.relation) ? OPENING_RELATIONS : data.relation
   const partOf = parent.ele("ids:partOf", {
-    ...(data.relation && { relation: data.relation }),
+    ...(relation && { relation }),
     ...requirementAttrs(data, cardinality),
   })
   const entity = partOf.ele("ids:entity")
-  idsSimple(entity, "ids:name", data.entity.toUpperCase())
+  if (restriction) buildRestriction(entity.ele("ids:name"), restriction.data as RestrictionNodeData)
+  else buildField(entity, "ids:name", data, "entity", (data.entity ?? "").toUpperCase())
+  if (data.predefinedType || getFieldRestriction(data, "predefinedType")) {
+    buildField(entity, "ids:predefinedType", data, "predefinedType", data.predefinedType)
+  }
 }
 
 // The non-string XSD bases a restriction may carry, all numeric, with their lexical forms.
@@ -334,13 +352,17 @@ function xsdNumber(literal: string): number {
 // and an IFCLABEL one as xs:string. Without one, the imported base is kept, and bounds
 // fall back to xs:double. A base is used only if every literal is valid under it;
 // otherwise xs:string.
-// Pattern and length facets only apply to strings.
+// Patterns alone and lengths only make sense on strings.
 function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
-  const isBounds = data.restrictionType === "bounds"
-  if (!isBounds && data.restrictionType !== "enumeration") return "xs:string"
-  const literals = isBounds ? [data.minValue, data.maxValue].filter((v): v is string => !!v) : data.values ?? []
+  const parts = [data, ...(data.additional ?? [])]
+  const hasBounds = parts.some(part => part.restrictionType === "bounds")
+  const comparesValues = hasBounds || parts.some(part => part.restrictionType === "enumeration")
+  if (!comparesValues || parts.some(part => part.restrictionType === "length")) return "xs:string"
+  const literals = parts.flatMap(part => part.restrictionType === "bounds"
+    ? [part.minValue, part.maxValue].filter((v): v is string => !!v)
+    : part.restrictionType === "enumeration" ? part.values ?? [] : [])
   const typed = dataType ? xsdBaseFor(dataType) : undefined
-  const candidates = typed ? [typed] : [data.base, isBounds ? "xs:double" : undefined]
+  const candidates = typed ? [typed] : [data.base, hasBounds ? "xs:double" : undefined]
   const fits = (base?: string) => {
     const pattern = base ? NUMERIC_LEXICAL.get(base) : undefined
     return !!pattern && literals.every(v => pattern.test(v.trim()))
@@ -348,12 +370,14 @@ function restrictionBase(data: RestrictionNodeData, dataType?: string): string {
   return candidates.find(fits) || "xs:string"
 }
 
-function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: string) {
-  const data = restriction.data as RestrictionNodeData
+/** Add the xs:restriction to an ids:value, ids:name or another element of type idsValue. */
+function buildRestriction(parent: any, data: RestrictionNodeData, dataType?: string) {
   const base = restrictionBase(data, dataType)
-  // parent is already the ids:value element, so add xs:restriction directly to it
   const r = parent.ele("xs:restriction", { base })
+  for (const part of [data, ...(data.additional ?? [])]) buildConstraints(r, part, base)
+}
 
+function buildConstraints(r: any, data: RestrictionNodeData, base: string) {
   switch (data.restrictionType) {
     case "enumeration":
       if (data.values && data.values.length > 0) {
@@ -365,19 +389,21 @@ function buildValueRestriction(parent: any, restriction: GraphNode, dataType?: s
       }
       break
     case "pattern":
-      if (data.pattern) {
-        r.ele("xs:pattern", { value: data.pattern })
-      }
+      getPatterns(data).forEach(value => r.ele("xs:pattern", { value }))
       break
     case "bounds":
       if (data.minValue) {
-        r.ele("xs:minInclusive", { value: data.minValue })
+        r.ele(data.minExclusive ? "xs:minExclusive" : "xs:minInclusive", { value: data.minValue })
       }
       if (data.maxValue) {
-        r.ele("xs:maxInclusive", { value: data.maxValue })
+        r.ele(data.maxExclusive ? "xs:maxExclusive" : "xs:maxInclusive", { value: data.maxValue })
       }
       break
     case "length":
+      if (data.minLength && data.minLength === data.maxLength) {
+        r.ele("xs:length", { value: data.minLength })
+        break
+      }
       if (data.minLength) {
         r.ele("xs:minLength", { value: data.minLength })
       }

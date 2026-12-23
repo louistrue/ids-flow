@@ -111,7 +111,7 @@ Constrain the length of text values.
 
 ## Combining Restrictions
 
-Some facet parameters support combining restrictions:
+An IDS file can combine several restriction types on one value. IDSedit keeps them when you import and export such a file, and lists the further ones under **And**:
 
 ```text
 Property: FireRating
@@ -124,11 +124,16 @@ The value must satisfy ALL specified restrictions (AND logic).
 
 ## Using Restrictions in IDSedit
 
-1. Select a facet parameter field
-2. Click the restriction toggle to switch from simple value mode
-3. Choose the restriction type from the dropdown
-4. Configure the restriction parameters
-5. For multiple values, use the add button
+A facet's **value** gets its restriction from a Restriction node: wire `facet → restriction → spec`.
+
+Every **other field** that IDS lets you restrict has it built in: the predefined type, property set, base name, attribute name, classification system, and the entity of a Part Of facet.
+
+1. Select the facet
+2. Under the field, click **Several values or a pattern**
+3. Choose the restriction type and fill it in
+4. **Use one exact value** switches back
+
+The facet's card on the canvas shows the restriction, for example `like Pset_.*`. For bounds, tick **Exclude this value** for "greater than" or "less than".
 
 ## Restriction Examples by Facet
 

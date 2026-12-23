@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { ReactFlowProvider } from "@xyflow/react"
 import { Group, Panel } from "react-resizable-panels"
 import { CustomPanelResizeHandle } from "@/components/ui/panel-resize-handle"
@@ -102,12 +102,18 @@ export function SpecificationEditor() {
   } = useIdsValidation(nodes, edges, ifcVersion)
 
   // Undo/Redo hook
-  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(
-    nodes,
-    edges,
-    setNodes,
-    setEdges
-  )
+  const history = useMemo(() => ({ nodes, edges, idsMetadata, ifcVersion }), [nodes, edges, idsMetadata, ifcVersion])
+  const restoreHistory = useCallback((state: typeof history) => {
+    setNodes(state.nodes)
+    setEdges(state.edges)
+    setIdsMetadata(state.idsMetadata)
+    setIfcVersion(state.ifcVersion)
+  }, [])
+  const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(history, restoreHistory)
+  const changeIfcVersion = useCallback((version: IFCVersion) => {
+    takeSnapshot()
+    setIfcVersion(version)
+  }, [takeSnapshot])
 
   // Keyboard shortcuts for undo/redo
   useEffect(() => {
@@ -157,6 +163,7 @@ export function SpecificationEditor() {
   }, [hydrated, nodes, edges, ifcVersion, arrangeMode])
 
   const updateNodeData = useCallback((nodeId: string, data: any) => {
+    takeSnapshot(`${nodeId}:${Object.keys(data).join()}`)
     setNodes((nds) => {
       return nds.map((node) => {
         if (node.id === nodeId) {
@@ -171,7 +178,7 @@ export function SpecificationEditor() {
         return node
       })
     })
-  }, [selectedNode])
+  }, [selectedNode, takeSnapshot])
 
   const addNode = useCallback((type: string, position: { x: number; y: number }) => {
     takeSnapshot() // Capture BEFORE adding node
@@ -443,6 +450,7 @@ export function SpecificationEditor() {
         pretty: true,
         ...(metadata && { metadata })
       })
+      if (metadata) setIdsMetadata(metadata)
 
       const blob = new Blob([xml], { type: "application/xml" })
       const url = URL.createObjectURL(blob)
@@ -515,6 +523,7 @@ export function SpecificationEditor() {
         setNodes(canvasData.nodes)
         setEdges(canvasData.edges)
         setSelectedNode(null)
+        setIdsMetadata(null)
 
         // Auto-select the first spec node from the import so the user lands
         // on something meaningful in the inspector instead of "No Selection".
@@ -804,6 +813,9 @@ export function SpecificationEditor() {
     if (file) importDroppedFile(file)
   }, [importDroppedFile])
 
+  // The selection is kept as a copy of the node, which undo doesn't reach
+  const inspectedNode = nodes.find((node) => node.id === selectedNode?.id) ?? null
+
   return (
     <div
       className="relative flex flex-col h-full w-full overflow-hidden"
@@ -821,7 +833,7 @@ export function SpecificationEditor() {
               <h1 className="text-sm font-semibold text-foreground whitespace-nowrap">IDS Spec Editor</h1>
             </div>
             <div className="hidden sm:block">
-              <SchemaSwitcher version={ifcVersion} onVersionChange={setIfcVersion} />
+              <SchemaSwitcher version={ifcVersion} onVersionChange={changeIfcVersion} />
             </div>
           </div>
 
@@ -993,7 +1005,7 @@ export function SpecificationEditor() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 <div className="sm:hidden px-2 py-1.5">
-                  <SchemaSwitcher version={ifcVersion} onVersionChange={setIfcVersion} />
+                  <SchemaSwitcher version={ifcVersion} onVersionChange={changeIfcVersion} />
                 </div>
                 <DropdownMenuSeparator className="sm:hidden" />
                 <DropdownMenuItem onClick={arrangeAll}>
@@ -1098,7 +1110,7 @@ export function SpecificationEditor() {
             <CustomPanelResizeHandle />
             <Panel defaultSize="30%" minSize="20%" maxSize="50%" className="min-w-0 min-h-0">
               <InspectorPanel
-                selectedNode={selectedNode}
+                selectedNode={inspectedNode}
                 onUpdateNode={updateNodeData}
                 validationState={validationState}
                 onValidateNow={validateNow}
@@ -1121,6 +1133,7 @@ export function SpecificationEditor() {
       <IdsExportDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
+        metadata={idsMetadata}
         onExport={handleExportWithMetadata}
       />
 

@@ -18,8 +18,9 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { FACET_COLORS, type FacetType } from "@/lib/facet-colors"
-import type { GraphNode } from "@/lib/graph-types"
+import type { GraphNode, RestrictionNodeData } from "@/lib/graph-types"
 import { getEntityNames } from "@/lib/spec-facets"
+import { describeField, describeRestriction } from "@/lib/field-restrictions"
 
 interface CanvasSearchProps {
   nodes: GraphNode[]
@@ -67,20 +68,20 @@ function toSearchItem(node: GraphNode): SearchItem {
       break
     case "entity":
       primary = getEntityNames(d).join(", ") || "Entity"
-      detail = str(d.predefinedType)
+      detail = describeField(d, "predefinedType")
       break
     case "property":
-      primary = str(d.baseName) || "Property"
-      detail = [str(d.propertySet), str(d.dataType)].filter(Boolean).join(" · ")
+      primary = describeField(d, "baseName") || "Property"
+      detail = [describeField(d, "propertySet"), str(d.dataType)].filter(Boolean).join(" · ")
       extra.push(str(d.value))
       break
     case "attribute":
-      primary = str(d.name) || "Attribute"
+      primary = describeField(d, "name") || "Attribute"
       detail = str(d.value)
       break
     case "classification":
-      primary = str(d.value) || str(d.system) || "Classification"
-      detail = str(d.system)
+      primary = str(d.value) || describeField(d, "system") || "Classification"
+      detail = describeField(d, "system")
       extra.push(str(d.uri))
       break
     case "material":
@@ -88,13 +89,13 @@ function toSearchItem(node: GraphNode): SearchItem {
       detail = str(d.uri)
       break
     case "partOf":
-      primary = str(d.entity) || "Part Of"
-      detail = str(d.relation)
+      primary = describeField(d, "entity") || "Part Of"
+      detail = [describeField(d, "predefinedType"), str(d.relation)].filter(Boolean).join(" · ")
       break
     case "restriction": {
       const values = Array.isArray(d.values) ? (d.values as unknown[]).map(String) : []
       primary = str(d.restrictionType) || "Restriction"
-      detail = values.join(", ") || str(d.pattern)
+      detail = d.restrictionType ? describeRestriction(d as unknown as RestrictionNodeData) : ""
       extra.push(...values)
       break
     }
