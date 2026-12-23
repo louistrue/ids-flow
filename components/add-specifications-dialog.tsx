@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -22,7 +22,13 @@ interface AddSpecificationsDialogProps {
 
 /** Choose which specifications of another IDS file to add to the open one. */
 export function AddSpecificationsDialog({ fileName, graph, onAdd, onClose }: AddSpecificationsDialogProps) {
-  const specs = graph.nodes.filter(node => node.type === "spec")
+  const specs = useMemo(() => graph.nodes.filter(node => node.type === "spec"), [graph])
+  const facetCounts = useMemo(
+    () => specs.map(spec =>
+      extractSpecifications(graph.nodes, graph.edges, [spec.id]).nodes
+        .filter(node => node.type !== "spec" && node.type !== "restriction").length),
+    [graph, specs],
+  )
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(specs.map(spec => spec.id)))
 
   const toggle = (id: string, include: boolean) =>
@@ -43,9 +49,8 @@ export function AddSpecificationsDialog({ fileName, graph, onAdd, onClose }: Add
           </DialogDescription>
         </DialogHeader>
         <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border">
-          {specs.map(spec => {
-            const facets = extractSpecifications(graph.nodes, graph.edges, [spec.id]).nodes
-              .filter(node => node.type !== "spec" && node.type !== "restriction").length
+          {specs.map((spec, index) => {
+            const facets = facetCounts[index]
             return (
               <li key={spec.id}>
                 <label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-muted/40">

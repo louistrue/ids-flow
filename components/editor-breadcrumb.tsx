@@ -90,7 +90,7 @@ export function EditorBreadcrumb({
         <span
           role="status"
           className="inline-flex shrink-0 items-center gap-1.5 text-amber-700 dark:text-amber-400"
-          title="Your work stays in this browser tab until you close it. Export the IDS or the canvas to keep it."
+          title="Your work stays in this browser tab until you close it. Export the IDS or the canvas to keep it. Only the canvas file holds facets that are connected to no specification."
         >
           <span className="h-2 w-2 rounded-full bg-amber-500" />
           <span className="hidden sm:inline">Unsaved changes</span>

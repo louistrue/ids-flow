@@ -28,8 +28,8 @@ interface BulkEditDialogProps {
 /** Replace a value that several facets share, after showing which specifications that reaches. */
 export function BulkEditDialog({ nodes, edges, onApply, onClose }: BulkEditDialogProps) {
   const available = useMemo(
-    () => SHARED_FIELDS.map(field => ({ field, values: listValues(nodes, field) })).filter(({ values }) => values.length > 0),
-    [nodes],
+    () => SHARED_FIELDS.map(field => ({ field, values: listValues(nodes, edges, field) })).filter(({ values }) => values.length > 0),
+    [nodes, edges],
   )
   const [fieldLabel, setFieldLabel] = useState(available[0]?.field.label ?? "")
   const [from, setFrom] = useState(available[0]?.values[0].value ?? "")
@@ -139,7 +139,7 @@ export function BulkEditDialog({ nodes, edges, onApply, onClose }: BulkEditDialo
             disabled={!canApply}
             onClick={() => {
               if (!current) return
-              onApply(replaceValue(nodes, current.field, from, to, new Set(chosen.map(({ node }) => node.id))))
+              onApply(replaceValue(nodes, edges, current.field, from, to, new Set(chosen.map(({ node }) => node.id))))
               onClose()
             }}
           >

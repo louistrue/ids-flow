@@ -4,12 +4,13 @@ import { findUsages, listValues, replaceValue, SHARED_FIELDS } from "./bulk-edit
 import type { GraphEdge, GraphNode, NodeData } from "./graph-types"
 import { convertGraphToIdsXml } from "./ids-xml-converter"
 import { convertIdsXmlToGraph } from "./ids-xml-parser"
+import { readMetadata } from "./project-session-store"
 import { clearRevisions, compareStates, loadRevisions, saveRevision } from "./revisions"
 import {
   copyBelow,
   duplicateSpecifications,
   extractSpecifications,
-  graphContent,
+  fingerprint,
   specificationContent,
   specsOf,
 } from "./spec-graph"
@@ -104,16 +105,27 @@ test("specsOf follows restrictions", () => {
   assert.deepEqual(ids(specsOf("Loose", nodes, edges)), [])
 })
 
-test("moving a node is not a change, editing or connecting it is", () => {
-  const before = graphContent(nodes, edges)
-  assert.equal(graphContent(nodes.map(n => ({ ...n, position: { x: 9, y: 9 } })), edges), before)
-  assert.notEqual(graphContent(nodes, edges.slice(1)), before)
-  assert.notEqual(graphContent([node("S1", "spec", { name: "Other" }), ...nodes.slice(1)], edges), before)
+test("moving a node is not a change; editing, connecting, the version and the metadata are", () => {
+  const state = { nodes, edges, ifcVersion: "IFC4", idsMetadata: { title: "T", fileName: "a.ids" } }
+  const before = fingerprint(state)
+  assert.equal(fingerprint({ ...state, nodes: nodes.map(n => ({ ...n, position: { x: 9, y: 9 } })) }), before)
+  assert.equal(fingerprint({ ...state, idsMetadata: { title: "T", fileName: "b.ids" } }), before)
+  for (const change of [
+    { edges: edges.slice(1) },
+    { nodes: [node("S1", "spec", { name: "Other" }), ...nodes.slice(1)] },
+    { ifcVersion: "IFC2X3" },
+    { idsMetadata: { title: "U" } },
+  ]) assert.notEqual(fingerprint({ ...state, ...change }), before)
+})
+
+test("stored metadata keeps texts only", () => {
+  assert.deepEqual(readMetadata({ title: "T", author: {}, version: 1, other: "x" }), { title: "T", version: "1" })
+  for (const value of [null, undefined, "x", {}, { title: 1 }]) assert.equal(readMetadata(value), null)
 })
 
 test("bulk edit lists values by use and shows the specifications they reach", () => {
-  assert.deepEqual(listValues(nodes, field("Property set")), [{ value: "Pset_Old", count: 3 }])
-  assert.deepEqual(listValues(nodes, field("Entity")).map(v => v.value), ["IFCSLAB", "IFCWALL"])
+  assert.deepEqual(listValues(nodes, edges, field("Property set")), [{ value: "Pset_Old", count: 3 }])
+  assert.deepEqual(listValues(nodes, edges, field("Entity")).map(v => v.value), ["IFCSLAB", "IFCWALL"])
   assert.deepEqual(
     findUsages(nodes, edges, field("Property set"), "Pset_Old").map(u => [u.node.id, ids(u.specs)]),
     [["P", ["S1"]], ["Q", ["S2"]], ["Loose", []]],
@@ -121,7 +133,7 @@ test("bulk edit lists values by use and shows the specifications they reach", ()
 })
 
 test("bulk edit changes only the chosen facets", () => {
-  const changed = replaceValue(nodes, field("Property set"), "Pset_Old", " Pset_New ", new Set(["P", "E"]))
+  const changed = replaceValue(nodes, edges, field("Property set"), "Pset_Old", " Pset_New ", new Set(["P", "E"]))
   const sets = changed.map(n => (n.data as { propertySet?: string }).propertySet)
   assert.deepEqual(sets, [undefined, undefined, undefined, "Pset_New", undefined, "Pset_Old", "Pset_Old"])
   assert.equal(changed[2], nodes[2])
@@ -129,9 +141,23 @@ test("bulk edit changes only the chosen facets", () => {
 
 test("bulk edit replaces an entity inside a list, in capitals and without repeating it", () => {
   const swap = (from: string, to: string) =>
-    replaceValue(nodes, field("Entity"), from, to, new Set(["E"]))[2].data as { name: string; alternativeNames: string[] }
+    replaceValue(nodes, edges, field("Entity"), from, to, new Set(["E"]))[2].data as { name: string; alternativeNames: string[] }
   assert.deepEqual([swap("IFCSLAB", "IfcRoof").name, swap("IFCSLAB", "IfcRoof").alternativeNames], ["IFCWALL", ["IFCROOF"]])
   assert.deepEqual([swap("IFCWALL", "ifcslab").name, swap("IFCWALL", "ifcslab").alternativeNames], ["IFCSLAB", []])
+})
+
+test("bulk edit leaves a value alone that a restriction node decides", () => {
+  const part = [
+    node("V", "property", { propertySet: "A", baseName: "B", value: "left over" }),
+    node("W", "entity", { name: "IFCWALL" }),
+    node("L", "entity", { name: "IFCSLAB" }),
+    node("Pattern", "restriction", { restrictionType: "pattern", pattern: "x" }),
+    node("List", "restriction", { restrictionType: "enumeration", values: ["IFCROOF"] }),
+  ]
+  const wires = [edge("V", "Pattern"), edge("W", "Pattern"), edge("L", "List")]
+  assert.deepEqual(listValues(part, wires, field("Property value")), [])
+  assert.deepEqual(listValues(part, wires, field("Property set")), [{ value: "A", count: 1 }])
+  assert.deepEqual(listValues(part, wires, field("Entity")), [{ value: "IFCSLAB", count: 1 }])
 })
 
 test("bulk edit leaves restricted fields alone", () => {
@@ -139,8 +165,8 @@ test("bulk edit leaves restricted fields alone", () => {
     propertySet: "Pset_Old",
     fieldRestrictions: { propertySet: { restrictionType: "pattern", pattern: "Pset_.*" } },
   })
-  assert.deepEqual(listValues([restricted], field("Property set")), [])
-  assert.equal(replaceValue([restricted], field("Property set"), "Pset_Old", "New", new Set(["X"]))[0], restricted)
+  assert.deepEqual(listValues([restricted], [], field("Property set")), [])
+  assert.equal(replaceValue([restricted], [], field("Property set"), "Pset_Old", "New", new Set(["X"]))[0], restricted)
 })
 
 function memoryStore(capacity = Infinity) {
@@ -180,6 +206,19 @@ test("a full browser store gives up old revisions, and says so if nothing fits",
   assert.equal(kept[0].reason, "8")
   assert.ok(kept.length >= 2 && kept.length <= 3)
   assert.equal(saveRevision(state("x"), "r", memoryStore(10)), false)
+})
+
+test("a browser that blocks storage does not break the editor", () => {
+  const blocked = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("SecurityError") } })
+  try {
+    assert.deepEqual(loadRevisions(), [])
+    assert.equal(saveRevision(state("x"), "r"), false)
+    assert.equal(clearRevisions(), false)
+  } finally {
+    if (blocked) Object.defineProperty(globalThis, "localStorage", blocked)
+    else Reflect.deleteProperty(globalThis, "localStorage")
+  }
 })
 
 test("damaged revisions are ignored", () => {

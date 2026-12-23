@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, NodeData } from "./graph-types"
+import type { GraphEdge, GraphNode, NodeData, RestrictionNodeData } from "./graph-types"
 import { specsOf } from "./spec-graph"
 
 export interface SharedField {
@@ -32,20 +32,34 @@ export interface Usage {
   specs: GraphNode[]
 }
 
+/** The facets whose value is decided by a restriction node, whatever text they hold themselves. */
+function restrictedFacets(nodes: GraphNode[], edges: GraphEdge[]): ReadonlySet<string> {
+  const restrictions = new Map(nodes.filter(node => node.type === "restriction").map(node => [node.id, node]))
+  const types = new Map(nodes.map(node => [node.id, node.type]))
+  return new Set(edges.filter(edge => {
+    const restriction = restrictions.get(edge.target)?.data as RestrictionNodeData | undefined
+    // On an entity, a list adds names to the one in the facet
+    return restriction && !(types.get(edge.source) === "entity" && restriction.restrictionType === "enumeration")
+  }).map(edge => edge.source))
+}
+
 /** The plain values of a field. A field with a restriction has none: the restriction is edited on its own. */
-function valuesOf(node: GraphNode, { type, field }: SharedField): string[] {
+function valuesOf(node: GraphNode, { type, field }: SharedField, restricted: ReadonlySet<string>): string[] {
   const data = node.data as Record<string, unknown>
   const restrictions = data.fieldRestrictions as Record<string, unknown> | undefined
   if (node.type !== type || restrictions?.[field]) return []
+  const main = type === "entity" ? "name" : type === "partOf" ? "entity" : "value"
+  if (field === main && restricted.has(node.id)) return []
   const names = type === "entity" && field === "name" ? (data.alternativeNames as string[] | undefined) ?? [] : []
   return [data[field], ...names].filter((value): value is string => typeof value === "string" && value !== "")
 }
 
 /** Every value the field has on the canvas, with the number of facets that use it, most used first. */
-export function listValues(nodes: GraphNode[], field: SharedField): { value: string; count: number }[] {
+export function listValues(nodes: GraphNode[], edges: GraphEdge[], field: SharedField): { value: string; count: number }[] {
+  const restricted = restrictedFacets(nodes, edges)
   const counts = new Map<string, number>()
   for (const node of nodes) {
-    for (const value of new Set(valuesOf(node, field))) counts.set(value, (counts.get(value) ?? 0) + 1)
+    for (const value of new Set(valuesOf(node, field, restricted))) counts.set(value, (counts.get(value) ?? 0) + 1)
   }
   return [...counts]
     .map(([value, count]) => ({ value, count }))
@@ -53,24 +67,27 @@ export function listValues(nodes: GraphNode[], field: SharedField): { value: str
 }
 
 export function findUsages(nodes: GraphNode[], edges: GraphEdge[], field: SharedField, value: string): Usage[] {
+  const restricted = restrictedFacets(nodes, edges)
   return nodes
-    .filter(node => valuesOf(node, field).includes(value))
+    .filter(node => valuesOf(node, field, restricted).includes(value))
     .map(node => ({ node, specs: specsOf(node.id, nodes, edges) }))
 }
 
 /** Replace `from` by `to` in the given facets. */
 export function replaceValue(
   nodes: GraphNode[],
+  edges: GraphEdge[],
   field: SharedField,
   from: string,
   to: string,
   nodeIds: ReadonlySet<string>,
 ): GraphNode[] {
   const target = field.upperCase ? to.trim().toUpperCase() : to.trim()
+  const restricted = restrictedFacets(nodes, edges)
   const swap = (value: unknown) => (value === from ? target : value)
 
   return nodes.map(node => {
-    if (!nodeIds.has(node.id) || !valuesOf(node, field).includes(from)) return node
+    if (!nodeIds.has(node.id) || !valuesOf(node, field, restricted).includes(from)) return node
     const data = node.data as Record<string, unknown>
     const changed: Record<string, unknown> = { ...data, [field.field]: swap(data[field.field]) }
     if (field.field === "name" && Array.isArray(data.alternativeNames)) {

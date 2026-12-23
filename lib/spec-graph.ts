@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, NodeData } from "./graph-types"
+import type { GraphEdge, GraphNode, IdsMetadata, NodeData } from "./graph-types"
 import { DEFAULT_LAYOUT_CONFIG } from "./node-layout"
 import { getEntityNames, getSectionFacets, type SpecSection } from "./spec-facets"
 
@@ -57,18 +57,21 @@ export function extractSpecifications(nodes: GraphNode[], edges: GraphEdge[], sp
   const typeOf = new Map(nodes.map(node => [node.id, node.type]))
   const ids = new Set(specIds.filter(id => typeOf.get(id) === "spec"))
   const found = new Set<GraphEdge>()
+  const incoming = new Map<string, GraphEdge[]>()
+  for (const edge of edges) {
+    if (typeOf.has(edge.source)) incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge])
+  }
 
   for (const id of ids) {
-    for (const edge of edges) {
-      if (edge.target === id && typeOf.has(edge.source)) {
-        ids.add(edge.source)
-        found.add(edge)
-      }
+    for (const edge of incoming.get(id) ?? []) {
+      ids.add(edge.source)
+      found.add(edge)
     }
   }
   // A restriction that hangs on a facet without leading on still applies to it
+  const sources = new Set(edges.map(edge => edge.source))
   for (const edge of edges) {
-    const hangs = typeOf.get(edge.target) === "restriction" && !edges.some(e => e.source === edge.target)
+    const hangs = typeOf.get(edge.target) === "restriction" && !sources.has(edge.target)
     if (hangs && ids.has(edge.source)) {
       ids.add(edge.target)
       found.add(edge)
@@ -153,10 +156,29 @@ export function specificationContent(nodes: GraphNode[], edges: GraphEdge[], spe
   return canonical([spec.data, sections])
 }
 
-/** What the canvas says, ignoring where things are placed. Used to tell whether something was edited. */
-export function graphContent(nodes: GraphNode[], edges: GraphEdge[]): string {
-  return canonical([
+/** Everything a canvas file holds. */
+export interface EditorState extends GraphPart {
+  ifcVersion: string
+  idsMetadata?: IdsMetadata | null
+}
+
+/** A short text that stands for the content, wherever things are placed. Used to tell whether something was edited. */
+export function fingerprint({ nodes, edges, ifcVersion, idsMetadata }: EditorState): string {
+  const text = canonical([
     nodes.map(node => [node.id, node.type, node.data]),
     edges.map(edge => [edge.source, edge.target, edge.targetHandle]),
+    ifcVersion,
+    idsMetadata ? { ...idsMetadata, fileName: undefined } : {},
   ])
+  // cyrb53, a 53 bit hash
+  let a = 0xdeadbeef
+  let b = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    a = Math.imul(a ^ code, 2654435761)
+    b = Math.imul(b ^ code, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return `${text.length}-${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}`
 }

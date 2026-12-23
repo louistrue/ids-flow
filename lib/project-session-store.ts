@@ -22,8 +22,23 @@ interface ProjectState {
   arrangeMode?: ArrangeMode
   // Optional for the same reason
   idsMetadata?: IdsMetadata | null
-  /** Whether the canvas has changes that are in no exported file. */
-  unsaved?: boolean
+  /** Fingerprint of the canvas when it was last opened from or exported to a file. */
+  savedContent?: string
+}
+
+/**
+ * File metadata from a stored canvas. It may have been edited by hand, so keep
+ * only the texts. Null without a title.
+ */
+export function readMetadata(value: unknown): IdsMetadata | null {
+  const source = value as Record<string, unknown> | null | undefined
+  if (typeof source?.title !== "string") return null
+  const metadata: IdsMetadata = { title: source.title }
+  for (const key of ["copyright", "version", "description", "author", "date", "purpose", "milestone", "fileName"] as const) {
+    const field = source[key]
+    if (typeof field === "string" || typeof field === "number") metadata[key] = String(field)
+  }
+  return metadata
 }
 
 let cache: ProjectState | null | undefined = undefined
@@ -70,8 +85,8 @@ export function loadProjectState(): ProjectState | null {
       edges: parsed.edges,
       ifcVersion: parsed.ifcVersion,
       arrangeMode,
-      idsMetadata: typeof parsed.idsMetadata?.title === "string" ? parsed.idsMetadata : null,
-      unsaved: typeof parsed.unsaved === "boolean" ? parsed.unsaved : undefined,
+      idsMetadata: readMetadata(parsed.idsMetadata),
+      savedContent: typeof parsed.savedContent === "string" ? parsed.savedContent : undefined,
     }
     return cache
   } catch {
@@ -89,12 +104,12 @@ export function saveProjectState(
   ifcVersion: string,
   arrangeMode?: ArrangeMode,
   idsMetadata?: IdsMetadata | null,
-  unsaved?: boolean,
+  savedContent?: string,
 ): void {
   try {
     if (typeof window === "undefined") return
 
-    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved }
+    const state: ProjectState = { nodes, edges, ifcVersion, arrangeMode, idsMetadata, savedContent }
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     // Keep cache in sync
     cache = state

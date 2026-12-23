@@ -16,12 +16,12 @@ import {
   loadRevisions,
   saveRevision,
   type Revision,
-  type RevisionState,
 } from "@/lib/revisions"
+import type { EditorState } from "@/lib/spec-graph"
 import { cn } from "@/lib/utils"
 
 interface RevisionsDialogProps {
-  current: RevisionState
+  current: EditorState
   onRestore: (revision: Revision) => void
   onClose: () => void
 }
@@ -121,8 +121,7 @@ export function RevisionsDialog({ current, onRestore, onClose }: RevisionsDialog
               className="sm:mr-auto"
               onClick={() => {
                 if (!window.confirm("Delete all revisions stored in this browser?")) return
-                clearRevisions()
-                setRevisions([])
+                if (clearRevisions()) setRevisions([])
               }}
             >
               Delete all

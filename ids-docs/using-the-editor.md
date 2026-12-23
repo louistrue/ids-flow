@@ -29,7 +29,7 @@ To remove a connection, select the facet or the connection itself and click the 
 
 The bar under the toolbar shows the open **IDS file**, the **specification** you are in and the selected facet. Click a specification or facet in it to jump there. One IDS file can hold many specifications: each blue card on the canvas is a specification of the same file, not a file of its own.
 
-**Unsaved changes** appears when the canvas has edits that are in no exported file. Your work stays in the browser tab until you close it, and the browser asks before closing. Export the IDS or the canvas to keep it.
+**Unsaved changes** appears when the canvas has edits that are in no exported file. Your work stays in the browser tab until you close it, and the browser asks before closing. Export the IDS or the canvas to keep it. An IDS file has no place for facets that are connected to no specification, so with those on the canvas only a canvas export saves everything.
 
 ## Selecting
 
@@ -112,7 +112,7 @@ Revisions are stored in this browser only. They are not a backup: clearing the b
 - **Import → Add specifications from IDS…** adds specifications from another file to the open one. You choose which.
 - **Export → Export selected specification (.ids)** saves one specification as its own file.
 
-To move a specification to another file, export it, delete it here, open the other file and add it there.
+To move a specification to another file, export it, delete it here and export what remains. Then open the other file, add the specification there and export that file too.
 
 ## Templates
 

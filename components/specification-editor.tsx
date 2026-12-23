@@ -19,7 +19,7 @@ import { resolveTemplateEdges, type SpecTemplate } from "@/lib/templates"
 import { GraphCanvas } from "./graph-canvas"
 import type { GraphNode, GraphEdge, NodeData, IdsMetadata } from "@/lib/graph-types"
 import { initialNodes, initialEdges } from "@/lib/initial-data"
-import { loadProjectState, saveProjectState } from "@/lib/project-session-store"
+import { loadProjectState, readMetadata, saveProjectState } from "@/lib/project-session-store"
 import { convertGraphToIdsXml } from "@/lib/ids-xml-converter"
 import { convertIdsXmlToGraph } from "@/lib/ids-xml-parser"
 import { generateIdsReportHtml } from "@/lib/ids-report"
@@ -31,10 +31,10 @@ import { AddSpecificationsDialog } from "./add-specifications-dialog"
 import { BulkEditDialog } from "./bulk-edit-dialog"
 import { EditorBreadcrumb } from "./editor-breadcrumb"
 import { RevisionsDialog } from "./revisions-dialog"
-import { saveRevision, type Revision, type RevisionState } from "@/lib/revisions"
-import { copyBelow, duplicateSpecifications, extractSpecifications, graphContent, type GraphPart } from "@/lib/spec-graph"
+import { saveRevision, type Revision } from "@/lib/revisions"
+import { copyBelow, duplicateSpecifications, extractSpecifications, fingerprint, type EditorState, type GraphPart } from "@/lib/spec-graph"
 
-const INITIAL_CONTENT = graphContent(initialNodes, initialEdges)
+const INITIAL_CONTENT = fingerprint({ nodes: initialNodes, edges: initialEdges, ifcVersion: "IFC4X3_ADD2" })
 
 export function SpecificationEditor() {
   const normalizeIfcVersion = useCallback((value: unknown): IFCVersion | undefined => {
@@ -95,9 +95,13 @@ export function SpecificationEditor() {
   // human-readable report (#60) and re-export can show the real title / author
   // / date instead of falling back to the first spec's name.
   const [idsMetadata, setIdsMetadata] = useState<IdsMetadata | null>(null)
-  // Content of the canvas when it was last opened from or exported to a file.
+  // Fingerprint of the canvas when it was last opened from or exported to a file.
   const [savedContent, setSavedContent] = useState(INITIAL_CONTENT)
-  const content = useMemo(() => graphContent(nodes, edges), [nodes, edges])
+  const currentState: EditorState = useMemo(
+    () => ({ nodes, edges, ifcVersion, idsMetadata }),
+    [nodes, edges, ifcVersion, idsMetadata],
+  )
+  const content = useMemo(() => fingerprint(currentState), [currentState])
   const unsaved = content !== savedContent
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [revisionsOpen, setRevisionsOpen] = useState(false)
@@ -120,13 +124,18 @@ export function SpecificationEditor() {
   } = useIdsValidation(nodes, edges, ifcVersion)
 
   // Undo/Redo hook
-  const history = useMemo(() => ({ nodes, edges, idsMetadata }), [nodes, edges, idsMetadata])
+  const history = useMemo(() => ({ nodes, edges, idsMetadata, ifcVersion }), [nodes, edges, idsMetadata, ifcVersion])
   const restoreHistory = useCallback((state: typeof history) => {
     setNodes(state.nodes)
     setEdges(state.edges)
     setIdsMetadata(state.idsMetadata)
+    setIfcVersion(state.ifcVersion)
   }, [])
   const { undo, redo, takeSnapshot, canUndo, canRedo } = useUndoRedo(history, restoreHistory)
+  const changeIfcVersion = useCallback((version: IFCVersion) => {
+    takeSnapshot()
+    setIfcVersion(version)
+  }, [takeSnapshot])
 
   // Keyboard shortcuts for undo/redo
   useEffect(() => {
@@ -162,8 +171,7 @@ export function SpecificationEditor() {
         setArrangeMode(saved.arrangeMode)
       }
       setIdsMetadata(saved.idsMetadata ?? null)
-      if (saved.unsaved === false) setSavedContent(graphContent(saved.nodes, saved.edges))
-      else if (saved.unsaved) setSavedContent("")
+      if (saved.savedContent) setSavedContent(saved.savedContent)
     }
     setHydrated(true)
   }, [normalizeIfcVersion])
@@ -174,36 +182,24 @@ export function SpecificationEditor() {
   // read it back in the effect above.
   useEffect(() => {
     if (!hydrated) return
-    saveProjectState(nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved)
-  }, [hydrated, nodes, edges, ifcVersion, arrangeMode, idsMetadata, unsaved])
+    saveProjectState(nodes, edges, ifcVersion, arrangeMode, idsMetadata, savedContent)
+  }, [hydrated, nodes, edges, ifcVersion, arrangeMode, idsMetadata, savedContent])
 
   // The session ends with the tab, so ask before closing it with work that is in no file
   useEffect(() => {
-    if (!unsaved || nodes.length === 0) return
+    if (!unsaved) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [unsaved, nodes.length])
-
-  const currentState: RevisionState = useMemo(
-    () => ({ nodes, edges, ifcVersion, idsMetadata }),
-    [nodes, edges, ifcVersion, idsMetadata],
-  )
+  }, [unsaved])
 
   /** Keep the current canvas as a revision before something replaces it. */
-  const keepRevision = useCallback((reason: string) => {
-    if (content !== INITIAL_CONTENT) saveRevision(currentState, reason)
-  }, [content, currentState])
-
-  // The last field edited in the inspector. Typing in one field is one undo step
-  // until the user pauses, undoes something or moves on to another field.
-  const lastEditRef = useRef({ field: "", time: 0 })
+  const keepRevision = useCallback((reason: string, state: EditorState = currentState) => {
+    if (fingerprint(state) !== INITIAL_CONTENT) saveRevision(state, reason)
+  }, [currentState])
 
   const updateNodeData = useCallback((nodeId: string, data: any) => {
-    const edit = { field: `${nodeId}:${Object.keys(data).join()}`, time: Date.now() }
-    const last = lastEditRef.current
-    if (canRedo || edit.field !== last.field || edit.time - last.time > 1000) takeSnapshot()
-    lastEditRef.current = edit
+    takeSnapshot(`${nodeId}:${Object.keys(data).join()}`)
     setNodes((nds) => {
       return nds.map((node) => {
         if (node.id === nodeId) {
@@ -218,7 +214,7 @@ export function SpecificationEditor() {
         return node
       })
     })
-  }, [selectedNode, canRedo, takeSnapshot])
+  }, [selectedNode, takeSnapshot])
 
   const addNode = useCallback((type: string, position: { x: number; y: number }) => {
     takeSnapshot() // Capture BEFORE adding node
@@ -503,14 +499,17 @@ export function SpecificationEditor() {
       a.click()
       URL.revokeObjectURL(url)
 
-      setSavedContent(content)
-      keepRevision("Exported IDS")
+      const exported: EditorState = metadata ? { ...currentState, idsMetadata: metadata } : currentState
+      // The file leaves out what is wired to no specification, so that is not saved yet
+      const specIds = nodes.filter((node) => node.type === "spec").map((node) => node.id)
+      if (extractSpecifications(nodes, edges, specIds).nodes.length === nodes.length) setSavedContent(fingerprint(exported))
+      keepRevision("Exported IDS", exported)
       alert("IDS XML exported successfully!")
     } catch (error) {
       console.error("IDS export failed:", error)
       alert(`IDS export failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
-  }, [nodes, edges, content, keepRevision])
+  }, [nodes, edges, currentState, keepRevision])
 
   const exportIdsXml = useCallback(() => {
     setExportDialogOpen(true)
@@ -599,8 +598,14 @@ export function SpecificationEditor() {
         const firstSpec = canvasData.nodes.find((n: GraphNode) => n.type === 'spec')
         if (firstSpec) setPendingSelectionIds([firstSpec.id])
 
-        setSavedContent(graphContent(canvasData.nodes, canvasData.edges))
-        if (typeof canvasData.metadata?.ids?.title === "string") setIdsMetadata(canvasData.metadata.ids)
+        const savedMetadata = readMetadata(canvasData.metadata?.ids)
+        if (savedMetadata) setIdsMetadata(savedMetadata)
+        setSavedContent(fingerprint({
+          nodes: canvasData.nodes,
+          edges: canvasData.edges,
+          ifcVersion: normalizeIfcVersion(canvasData.metadata?.ifcVersion) ?? ifcVersion,
+          idsMetadata: savedMetadata,
+        }))
 
         // Update IFC version if present in metadata
         const detectedVersion = normalizeIfcVersion(canvasData.metadata?.ifcVersion)
@@ -616,7 +621,7 @@ export function SpecificationEditor() {
     }
 
     reader.readAsText(file)
-  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
+  }, [normalizeIfcVersion, ifcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
 
   const handleJsonFileImport = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -639,8 +644,14 @@ export function SpecificationEditor() {
         setNodes(importedNodes)
         setEdges(importedEdges)
         setSelectedNode(null)
-        setIdsMetadata(importedMetadata ? { ...importedMetadata, fileName: file.name } : null)
-        setSavedContent(graphContent(importedNodes, importedEdges))
+        const fileMetadata = readMetadata({ title: "", ...importedMetadata, fileName: file.name })
+        setIdsMetadata(fileMetadata)
+        setSavedContent(fingerprint({
+          nodes: importedNodes,
+          edges: importedEdges,
+          ifcVersion: normalizeIfcVersion(importedIfcVersion) ?? ifcVersion,
+          idsMetadata: fileMetadata,
+        }))
 
         // Auto-select the first spec from the imported IDS — the user can
         // start reviewing/editing immediately without hunting for it.
@@ -660,7 +671,7 @@ export function SpecificationEditor() {
     }
 
     reader.readAsText(file)
-  }, [normalizeIfcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
+  }, [normalizeIfcVersion, ifcVersion, setEdges, setIfcVersion, setNodes, setSelectedNode, takeSnapshot, keepRevision])
 
   const handleIdsFileImport = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -699,7 +710,7 @@ export function SpecificationEditor() {
     takeSnapshot()
     setNodes(revision.nodes)
     setEdges(revision.edges)
-    setIdsMetadata(revision.idsMetadata ?? null)
+    setIdsMetadata(readMetadata(revision.idsMetadata))
     const version = normalizeIfcVersion(revision.ifcVersion)
     if (version) setIfcVersion(version)
   }, [keepRevision, takeSnapshot, normalizeIfcVersion])
@@ -936,7 +947,7 @@ export function SpecificationEditor() {
     if (file) importDroppedFile(file)
   }, [importDroppedFile])
 
-  // The selection is kept as a copy of the node, which undo and bulk edits don't reach
+  // The selection is kept as a copy of the node, which undo doesn't reach
   const inspectedNode = nodes.find((node) => node.id === selectedNode?.id) ?? null
 
   return (
@@ -956,7 +967,7 @@ export function SpecificationEditor() {
               <h1 className="text-sm font-semibold text-foreground whitespace-nowrap">IDS Spec Editor</h1>
             </div>
             <div className="hidden sm:block">
-              <SchemaSwitcher version={ifcVersion} onVersionChange={setIfcVersion} />
+              <SchemaSwitcher version={ifcVersion} onVersionChange={changeIfcVersion} />
             </div>
           </div>
 
@@ -1136,7 +1147,7 @@ export function SpecificationEditor() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 <div className="sm:hidden px-2 py-1.5">
-                  <SchemaSwitcher version={ifcVersion} onVersionChange={setIfcVersion} />
+                  <SchemaSwitcher version={ifcVersion} onVersionChange={changeIfcVersion} />
                 </div>
                 <DropdownMenuSeparator className="sm:hidden" />
                 <DropdownMenuItem onClick={arrangeAll}>
