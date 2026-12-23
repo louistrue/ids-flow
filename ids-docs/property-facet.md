@@ -7,7 +7,7 @@ Specify requirements for IFC properties, the most common way to attach custom da
 | **Property Set** | Yes | The property set name (e.g., `Pset_WallCommon`) |
 | **Property Name** | Yes | The property name (e.g., `FireRating`) |
 | **Value** | No | Optional value constraint |
-| **Data Type** | No | Expected IFC data type (e.g., `IfcLabel`) |
+| **Data Type** | With a value | Expected IFC data type (e.g., `IfcLabel`). Required as soon as a value or restriction is set |
 
 ## Using in IDSedit
 

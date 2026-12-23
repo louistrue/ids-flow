@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { Node } from "@xyflow/react"
 import type { NodeData, GraphNode, GraphEdge } from "@/lib/graph-types"
 import { Textarea } from "@/components/ui/textarea"
-import { Upload, FileText } from "lucide-react"
+import { Upload, FileText, X } from "lucide-react"
 import { EnumerationChipsEditor } from "@/components/enumeration-editors/chips-editor"
 import { EnumerationListEditor } from "@/components/enumeration-editors/list-editor"
 import { BulkEditorModal } from "@/components/enumeration-editors/bulk-modal"
@@ -32,7 +32,8 @@ import {
   getAttributesForEntity,
   type IFCVersion,
 } from "@/lib/ifc-schema"
-import { getEntityContext } from "@/lib/graph-utils"
+import { formatEntityNames, getEntityContext } from "@/lib/graph-utils"
+import { getEntityNames } from "@/lib/spec-facets"
 import {
   getCustomPropertySets,
   addCustomPropertySet,
@@ -704,21 +705,35 @@ function EntityFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
     }
   }, [ifcVersion])
 
+  const names = getEntityNames(data)
+  const alternatives = names.slice(1)
+  const namesKey = names.join(",")
+  const attachedRestriction = nodes.find(
+    (n) => n.type === "restriction" && edges.some((e) => e.source === node.id && e.target === n.id),
+  )
+
+  // Offer only predefined types that every listed entity has
   useEffect(() => {
-    if (!data.name) {
+    if (!namesKey) {
       setPredefinedTypes([])
       return
     }
     let cancelled = false
-    cachedLoad(`predefined:${ifcVersion}:${data.name}`, () =>
-      getPredefinedTypesForEntityAsync(data.name, ifcVersion),
-    ).then((types) => {
-      if (!cancelled) setPredefinedTypes(types)
+    Promise.all(namesKey.split(",").map((name) =>
+      cachedLoad(`predefined:${ifcVersion}:${name}`, () =>
+        getPredefinedTypesForEntityAsync(name, ifcVersion),
+      ),
+    )).then(([first, ...rest]) => {
+      if (!cancelled) setPredefinedTypes(first.filter((type) => rest.every((types) => types.includes(type))))
     })
     return () => {
       cancelled = true
     }
-  }, [data.name, ifcVersion])
+  }, [namesKey, ifcVersion])
+
+  const predefinedType = data.predefinedType && data.predefinedType !== "None" ? data.predefinedType : ""
+  const predefinedTypeOptions =
+    predefinedType && !predefinedTypes.includes(predefinedType) ? [predefinedType, ...predefinedTypes] : predefinedTypes
 
   return (
     <>
@@ -747,21 +762,59 @@ function EntityFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
         />
       </div>
       </FieldIssueWrap>
-      {predefinedTypes.length > 0 && (
+      <div className="space-y-2">
+        <Label className="text-sidebar-foreground">Or any of these</Label>
+        {alternatives.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {alternatives.map((name) => (
+              <Badge key={name} variant="secondary" className="gap-1 font-mono text-xs">
+                {name}
+                <button
+                  type="button"
+                  aria-label={`Remove ${name}`}
+                  className="rounded-sm hover:text-destructive"
+                  onClick={() => onChange("alternativeNames", alternatives.filter((other) => other !== name))}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        )}
+        <SearchableSelect
+          options={allEntities.filter((option) => !names.includes(option.value.toUpperCase()))}
+          value=""
+          onValueChange={(value) => onChange("alternativeNames", [...alternatives, value.toUpperCase()])}
+          placeholder="Add another entity..."
+          searchPlaceholder="Search 876+ entities..."
+          emptyText="No entities found"
+          showCategories={true}
+          maxHeight={400}
+          disabled={loading || !data.name}
+        />
+        <p className="text-xs text-muted-foreground">
+          {attachedRestriction && (attachedRestriction.data as any).restrictionType !== "enumeration"
+            ? "The attached restriction decides which entities match. The names here are not exported."
+            : attachedRestriction
+              ? "An element matches if it is any of these entities or of those in the attached restriction."
+              : "An element matches if it is any of the listed entities."}
+        </p>
+      </div>
+      {predefinedTypeOptions.length > 0 && (
         <div className="space-y-2">
           <Label htmlFor="predefinedType" className="text-sidebar-foreground">
             Predefined Type
           </Label>
           <Select
-            value={data.predefinedType || "None"}
-            onValueChange={(value) => onChange("predefinedType", value)}
+            value={predefinedType || "None"}
+            onValueChange={(value) => onChange("predefinedType", value === "None" ? "" : value)}
           >
             <SelectTrigger className="bg-input border-border text-foreground font-mono">
               <SelectValue placeholder="Optional..." />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="None">None</SelectItem>
-              {predefinedTypes.map((type) => (
+              {predefinedTypeOptions.map((type) => (
                 <SelectItem key={type} value={type} className="font-mono">
                   {type}
                 </SelectItem>
@@ -772,10 +825,9 @@ function EntityFields({ node, onChange, ifcVersion, nodes, edges }: { node: Node
       )}
       {inRequirements && (
         <>
-          <CardinalitySelector
-            value={data.cardinality}
-            onChange={(value) => onChange("cardinality", value)}
-          />
+          <p className="text-xs text-muted-foreground">
+            IDS has no cardinality for entities. A required entity is always required.
+          </p>
           <div className="space-y-2">
             <Label htmlFor="entity-instructions" className="text-sidebar-foreground">
               Instructions (Optional)
@@ -814,23 +866,27 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
   const entityContext = React.useMemo(() => {
     return getEntityContext(node.id, nodes, edges)
   }, [node.id, nodes, edges])
+  const entityLabel = formatEntityNames(entityContext.entityNames)
+  const entityKey = entityContext.entityNames.join(",")
 
   // Load property sets based on entity context. The schema lookups are
   // memoised in `inspectorCache`, so the first selection of a Property node
   // is async but subsequent selections of the same entity context resolve
   // synchronously — keeping selection snappy.
   useEffect(() => {
-    const entityName = entityContext.entityName
     let cancelled = false
     const run = async () => {
       try {
         const dataTypesPromise = cachedLoad(`simpleTypes:${ifcVersion}`, () =>
           getAllSimpleTypes(ifcVersion),
         )
-        const psetsPromise = entityName
-          ? cachedLoad(`psetsFor:${ifcVersion}:${entityName}`, () =>
-              getPropertySetsForEntityAsync(entityName, ifcVersion),
-            )
+        // One lookup per entity: the facet applies to any of them
+        const psetsPromise = entityKey
+          ? Promise.all(entityKey.split(",").map((entityName) =>
+              cachedLoad(`psetsFor:${ifcVersion}:${entityName}`, () =>
+                getPropertySetsForEntityAsync(entityName, ifcVersion),
+              ),
+            )).then((lists) => lists.flat())
           : cachedLoad(`allPsets:${ifcVersion}`, () => getAllPropertySets(ifcVersion))
         // Warm the property data type cache once per ifcVersion (any property name).
         const warmPromise = cachedLoad(`dataTypeWarm:${ifcVersion}`, () =>
@@ -881,7 +937,7 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
     return () => {
       cancelled = true
     }
-  }, [entityContext.entityName, ifcVersion])
+  }, [entityKey, ifcVersion])
 
   // Get properties for the selected property set
   const properties = React.useMemo(() => {
@@ -922,9 +978,9 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
         <Label htmlFor="propertySet" className="text-sidebar-foreground">
           Property Set
           {loading && <span className="ml-2 text-xs text-muted-foreground">(Loading...)</span>}
-          {entityContext.entityName && (
+          {entityLabel && (
             <span className="ml-2 text-xs text-muted-foreground">
-              (Filtered for {entityContext.entityName})
+              (Filtered for {entityLabel})
             </span>
           )}
         </Label>
@@ -936,7 +992,7 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
             onChange("baseName", "") // Reset property when changing set
           }}
           placeholder="Search property sets..."
-          searchPlaceholder={entityContext.entityName ? `Search property sets for ${entityContext.entityName}...` : "Search property sets..."}
+          searchPlaceholder={entityLabel ? `Search property sets for ${entityLabel}...` : "Search property sets..."}
           emptyText="No property sets found"
           showCategories={true}
           maxHeight={300}
@@ -1150,6 +1206,8 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
   const entityContext = React.useMemo(() => {
     return getEntityContext(node.id, nodes, edges)
   }, [node.id, nodes, edges])
+  const entityLabel = formatEntityNames(entityContext.entityNames)
+  const entityKey = entityContext.entityNames.join(",")
 
   // Load attributes based on entity context
   const [attributeOptions, setAttributeOptions] = useState<SearchableSelectOption[]>([])
@@ -1173,18 +1231,20 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
         category: attr.optional ? 'Optional' : 'Required',
       }))
 
-    if (!entityContext.entityName) {
+    if (!entityKey) {
       setAttributeOptions(toOptions(commonAttributes))
       setLoading(false)
       return
     }
 
-    const entityName = entityContext.entityName
-    cachedLoad(`attributesFor:${ifcVersion}:${entityName}`, () =>
-      getAttributesForEntity(entityName, ifcVersion),
-    )
-      .then((entityAttributes) => {
-        if (!cancelled) setAttributeOptions(toOptions(entityAttributes))
+    Promise.all(entityKey.split(",").map((entityName) =>
+      cachedLoad(`attributesFor:${ifcVersion}:${entityName}`, () =>
+        getAttributesForEntity(entityName, ifcVersion),
+      ),
+    ))
+      .then((lists) => {
+        const byName = new Map(lists.flat().map((attr) => [attr.name, attr]))
+        if (!cancelled) setAttributeOptions(toOptions([...byName.values()]))
       })
       .catch((error) => {
         console.warn('Failed to load attributes:', error)
@@ -1196,7 +1256,7 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
     return () => {
       cancelled = true
     }
-  }, [entityContext.entityName, ifcVersion])
+  }, [entityKey, ifcVersion])
 
   return (
     <>
@@ -1204,9 +1264,9 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
         <Label htmlFor="attribute-name" className="text-sidebar-foreground">
           Attribute Name
           {loading && <span className="ml-2 text-xs text-muted-foreground">(Loading...)</span>}
-          {entityContext.entityName && (
+          {entityLabel && (
             <span className="ml-2 text-xs text-muted-foreground">
-              (Filtered for {entityContext.entityName})
+              (Filtered for {entityLabel})
             </span>
           )}
         </Label>
@@ -1216,7 +1276,7 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
             value={data.name || ""}
             onValueChange={(value) => onChange("name", value)}
             placeholder="Search attributes..."
-            searchPlaceholder={entityContext.entityName ? `Search attributes for ${entityContext.entityName}...` : "Search attributes..."}
+            searchPlaceholder={entityLabel ? `Search attributes for ${entityLabel}...` : "Search attributes..."}
             emptyText="No attributes found"
             showCategories={true}
             maxHeight={300}

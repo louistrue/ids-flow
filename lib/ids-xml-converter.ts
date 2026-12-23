@@ -2,6 +2,7 @@ import { create } from "xmlbuilder2"
 import type { GraphNode, GraphEdge, Cardinality, IdsMetadata, RestrictionNodeData } from "./graph-types"
 import { normalizePropertyName } from "./ifc-schema"
 import { xsdBaseFor } from "./xsd-base"
+import { getSectionFacets, mergeEntityFacets, type EntityFacet, type SectionFacet } from "./spec-facets"
 
 export interface ConvertOptions {
   pretty?: boolean
@@ -59,52 +60,15 @@ export function convertGraphToIdsXml(
   const specs = root.ele("ids:specifications")
 
   for (const specNode of specNodes) {
-    const { applicabilityNodes, requirementNodes } = groupNodesBySpecification(nodes, edges, specNode)
-    buildSpecification(specs, specNode, applicabilityNodes, requirementNodes, edges, nodes)
+    buildSpecification(
+      specs,
+      specNode,
+      getSectionFacets(nodes, edges, specNode.id, "applicability"),
+      getSectionFacets(nodes, edges, specNode.id, "requirements"),
+    )
   }
 
   return root.end({ prettyPrint: options.pretty ?? true })
-}
-
-function groupNodesBySpecification(
-  nodes: GraphNode[],
-  edges: GraphEdge[],
-  specNode: GraphNode
-): { applicabilityNodes: GraphNode[]; requirementNodes: GraphNode[] } {
-  // Find nodes connected to this spec's applicability handle
-  const applicabilityEdges = edges.filter(
-    edge => edge.target === specNode.id && edge.targetHandle === 'applicability'
-  )
-  const applicabilityNodes = applicabilityEdges
-    .map(edge => nodes.find(node => node.id === edge.source))
-    .filter((node): node is GraphNode => node !== undefined)
-
-  // Find nodes connected to this spec's requirements handle
-  // Follow restriction chains: facet -> restriction -> spec
-  const requirementEdges = edges.filter(
-    edge => edge.target === specNode.id && edge.targetHandle === 'requirements'
-  )
-  const requirementNodes = requirementEdges
-    .map(edge => {
-      const sourceNode = nodes.find(node => node.id === edge.source)
-      if (!sourceNode) return null
-
-      // If this is a restriction node, find the facet it's connected to
-      if (sourceNode.type === 'restriction') {
-        const facetEdge = edges.find(e => e.target === sourceNode.id)
-        if (facetEdge) {
-          const facetNode = nodes.find(node => node.id === facetEdge.source)
-          return facetNode || null
-        }
-      }
-
-      return sourceNode
-    })
-    .filter((node): node is GraphNode => node !== undefined)
-    // Deduplicate by node ID to avoid duplicates from both direct and restriction edges
-    .filter((node, index, self) => self.findIndex(n => n.id === node.id) === index)
-
-  return { applicabilityNodes, requirementNodes }
 }
 
 function buildIdsInfo(root: any, options: ConvertOptions, fallbackSpec: GraphNode) {
@@ -169,10 +133,8 @@ function buildIdsInfo(root: any, options: ConvertOptions, fallbackSpec: GraphNod
 function buildSpecification(
   parent: any,
   specNode: GraphNode,
-  applicabilityNodes: GraphNode[],
-  requirementNodes: GraphNode[],
-  edges: GraphEdge[],
-  nodes: GraphNode[]
+  applicabilityFacets: SectionFacet[],
+  requirementFacets: SectionFacet[],
 ) {
   const specData = specNode.data as any
 
@@ -195,70 +157,22 @@ function buildSpecification(
 
   const spec = parent.ele("ids:specification", specAttrs)
 
-  // Build applicability section - either with facets or empty (if originally empty)
-  if (applicabilityNodes.length > 0) {
-    const appl = spec.ele("ids:applicability")
+  // Applicability is required by the XSD. Without facets it matches every element.
+  const appl = spec.ele("ids:applicability", applicabilityOccurs(specData))
 
-    // XSD Required Order: entity → partOf → classification → attribute → property → material
-    // Sort nodes by type to ensure correct order
-    const typeOrder: Record<string, number> = {
-      'entity': 1,
-      'partOf': 2,
-      'classification': 3,
-      'attribute': 4,
-      'property': 5,
-      'material': 6
+  const applicabilityEntities = mergeEntityFacets(applicabilityFacets)
+  if (applicabilityEntities.length > 1) {
+    throw new Error(
+      `Specification "${specAttrs.name}" combines entities in its applicability that do not fit into one IDS entity facet. ${ENTITY_CONFLICT_HINT}`
+    )
+  }
+  applicabilityEntities.forEach(entity => buildEntityFacet(entity, appl))
+
+  // XSD order after entity: partOf, classification, attribute, property, material
+  for (const type of ["partOf", "classification", "attribute", "property", "material"]) {
+    for (const { facet, restriction } of applicabilityFacets) {
+      if (facet.type === type) buildFacet(facet, restriction, appl)
     }
-
-    const sortedNodes = [...applicabilityNodes].sort((a, b) => {
-      const orderA = typeOrder[a.type] || 99
-      const orderB = typeOrder[b.type] || 99
-      return orderA - orderB
-    })
-
-    // Build facets in correct order
-    for (const node of sortedNodes) {
-      switch (node.type) {
-        case 'entity':
-          buildEntityFacet(node, appl)
-          break
-        case 'partOf':
-          buildPartOfFacet(node, appl)
-          break
-        case 'classification':
-          buildClassificationFacet(node, appl, undefined, undefined, edges, nodes)
-          break
-        case 'attribute':
-          // Attributes in applicability are treated as conditions
-          buildAttributeFacet(node, appl, undefined, undefined, edges, nodes)
-          break
-        case 'property':
-          // Properties in applicability are treated as conditions
-          buildPropertyFacet(node, appl, undefined, undefined, edges, nodes)
-          break
-        case 'material':
-          buildMaterialFacet(node, appl, undefined, undefined, edges, nodes)
-          break
-      }
-    }
-  } else if (specData.hasEmptyApplicability) {
-    // Preserve empty applicability section with attributes (wildcard pattern)
-    const applAttrs: any = {}
-
-    // Use applicabilityCardinality if available, otherwise fall back to old minOccurs/maxOccurs
-    if (specData.applicabilityCardinality) {
-      const occurs = occursFromCardinality(specData.applicabilityCardinality as Cardinality)
-      if (occurs.minOccurs) applAttrs.minOccurs = occurs.minOccurs
-      if (occurs.maxOccurs) applAttrs.maxOccurs = occurs.maxOccurs
-    } else {
-      if (specData.applicabilityMinOccurs) {
-        applAttrs.minOccurs = specData.applicabilityMinOccurs
-      }
-      if (specData.applicabilityMaxOccurs) {
-        applAttrs.maxOccurs = specData.applicabilityMaxOccurs
-      }
-    }
-    spec.ele("ids:applicability", applAttrs)
   }
 
   // Build requirements section
@@ -268,32 +182,39 @@ function buildSpecification(
   }
   const reqs = spec.ele("ids:requirements", reqsAttrs)
 
-  for (const node of requirementNodes) {
-    // Get cardinality and instructions from node data
-    const nodeData = node.data as any
-    const nodeCardinality = nodeData.cardinality || "required"
-    const nodeInstructions = nodeData.instructions
+  mergeEntityFacets(requirementFacets).forEach(entity => buildEntityFacet(entity, reqs, true))
+  for (const { facet, restriction } of requirementFacets) {
+    buildFacet(facet, restriction, reqs, (facet.data as any).cardinality || "required")
+  }
+}
 
-    switch (node.type) {
-      case 'entity':
-        buildEntityFacet(node, reqs, nodeCardinality, nodeInstructions)
-        break
-      case 'property':
-        buildPropertyFacet(node, reqs, nodeCardinality, nodeInstructions, edges, nodes)
-        break
-      case 'attribute':
-        buildAttributeFacet(node, reqs, nodeCardinality, nodeInstructions, edges, nodes)
-        break
-      case 'classification':
-        buildClassificationFacet(node, reqs, nodeCardinality, nodeInstructions, edges, nodes)
-        break
-      case 'material':
-        buildMaterialFacet(node, reqs, nodeCardinality, nodeInstructions, edges, nodes)
-        break
-      case 'partOf':
-        buildPartOfFacet(node, reqs, nodeCardinality, nodeInstructions)
-        break
+export const ENTITY_CONFLICT_HINT =
+  "Entities with different predefined types, or with a pattern, need a specification each."
+
+function applicabilityOccurs(specData: any): { minOccurs?: string; maxOccurs?: string } {
+  // Canvases saved before applicabilityCardinality existed
+  if (!specData.applicabilityCardinality && (specData.applicabilityMinOccurs || specData.applicabilityMaxOccurs)) {
+    return {
+      ...(specData.applicabilityMinOccurs && { minOccurs: specData.applicabilityMinOccurs }),
+      ...(specData.applicabilityMaxOccurs && { maxOccurs: specData.applicabilityMaxOccurs }),
     }
+  }
+  return occursFromCardinality(specData.applicabilityCardinality)
+}
+
+/** Any facet but entity. Applicability facets have no cardinality, uri or instructions in the XSD. */
+function buildFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
+  switch (node.type) {
+    case 'property':
+      return buildPropertyFacet(node, restriction, parent, cardinality)
+    case 'attribute':
+      return buildAttributeFacet(node, restriction, parent, cardinality)
+    case 'classification':
+      return buildClassificationFacet(node, restriction, parent, cardinality)
+    case 'material':
+      return buildMaterialFacet(node, restriction, parent, cardinality)
+    case 'partOf':
+      return buildPartOfFacet(node, parent, cardinality)
   }
 }
 
@@ -302,152 +223,70 @@ function idsSimple(parent: any, tag: string, text: string) {
   parent.ele(tag).ele("ids:simpleValue").txt(text)
 }
 
-// Facet converter functions
-function buildEntityFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string) {
-  const data = node.data as any
-  const attrs: any = {}
-
-  // Instructions attribute for requirement entities (optional)
-  if (instructions) {
-    attrs.instructions = instructions
-  }
-
-  const entity = parent.ele("ids:entity", attrs)
-  idsSimple(entity, "ids:name", data.name.toUpperCase())
-  if (data.predefinedType) {
-    idsSimple(entity, "ids:predefinedType", data.predefinedType)
+/** The attributes only requirement facets may carry. */
+function requirementAttrs(data: any, cardinality?: string, withUri = false): Record<string, string> {
+  if (!cardinality) return {}
+  return {
+    cardinality,
+    ...(withUri && data.uri && { uri: data.uri }),
+    ...(data.instructions && { instructions: data.instructions }),
   }
 }
 
-function buildPropertyFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string, edges?: GraphEdge[], nodes?: GraphNode[]) {
+/** The optional ids:value of a facet: the attached restriction, else the plain value. */
+function buildValue(parent: any, data: any, restriction?: GraphNode, dataType?: string) {
+  if (restriction) {
+    buildValueRestriction(parent.ele("ids:value"), restriction, dataType)
+  } else if (data.value) {
+    idsSimple(parent, "ids:value", data.value)
+  }
+}
+
+// Facet converter functions
+function buildEntityFacet(facet: EntityFacet, parent: any, inRequirements = false) {
+  const instructions = inRequirements ? facet.instructions.join("; ") : ""
+  const entity = parent.ele("ids:entity", instructions ? { instructions } : {})
+
+  if (facet.nameRestriction) {
+    buildValueRestriction(entity.ele("ids:name"), facet.nameRestriction)
+  } else if (facet.names.length > 1) {
+    const restriction = entity.ele("ids:name").ele("xs:restriction", { base: "xs:string" })
+    facet.names.forEach(value => restriction.ele("xs:enumeration", { value }))
+  } else {
+    idsSimple(entity, "ids:name", facet.names[0] ?? "")
+  }
+
+  if (facet.predefinedType) {
+    idsSimple(entity, "ids:predefinedType", facet.predefinedType)
+  }
+}
+
+function buildPropertyFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
-  const attrs: any = {}
-
-  // Only include dataType if it exists (optional per IDS spec)
-  if (data.dataType) {
-    attrs.dataType = data.dataType
-  }
-
-  if (cardinality) {
-    attrs.cardinality = cardinality
-  }
-
-  // URI attribute for requirement properties (optional)
-  if (data.uri) {
-    attrs.uri = data.uri
-  }
-
-  // Instructions attribute for requirement properties (optional)
-  if (instructions || data.instructions) {
-    attrs.instructions = instructions || data.instructions
-  }
-
-  const prop = parent.ele("ids:property", attrs)
+  const prop = parent.ele("ids:property", {
+    // The XSD leaves dataType optional; validation asks for it when there is a value
+    ...(data.dataType && { dataType: data.dataType }),
+    ...requirementAttrs(data, cardinality, true),
+  })
   idsSimple(prop, "ids:propertySet", data.propertySet)
   idsSimple(prop, "ids:baseName", normalizePropertyName(data.baseName))
-
-  // Handle restrictions by checking for connected restriction nodes
-  if (edges && nodes) {
-    const restrictionEdge = edges.find(e => e.source === node.id)
-    if (restrictionEdge) {
-      const restrictionNode = nodes.find(n => n.id === restrictionEdge.target)
-      if (restrictionNode && restrictionNode.type === 'restriction') {
-        // Create value element with restriction
-        const valueElement = prop.ele("ids:value")
-        buildValueRestriction(valueElement, restrictionNode, data.dataType)
-      } else if (data.value) {
-        // Simple value constraint
-        idsSimple(prop, "ids:value", data.value)
-      }
-    } else if (data.value) {
-      // Simple value constraint
-      idsSimple(prop, "ids:value", data.value)
-    }
-  } else if (data.value) {
-    // Simple value constraint
-    idsSimple(prop, "ids:value", data.value)
-  }
+  buildValue(prop, data, restriction, data.dataType)
 }
 
-function buildAttributeFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string, edges?: GraphEdge[], nodes?: GraphNode[]) {
+function buildAttributeFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
-  const attrs: any = {}
-  if (cardinality) {
-    attrs.cardinality = cardinality
-  }
-
-  // Instructions attribute for requirement attributes (optional)
-  if (instructions || data.instructions) {
-    attrs.instructions = instructions || data.instructions
-  }
-
-  const attr = parent.ele("ids:attribute", attrs)
+  const attr = parent.ele("ids:attribute", requirementAttrs(data, cardinality))
   idsSimple(attr, "ids:name", data.name)
-
-  // Handle restrictions by checking for connected restriction nodes
-  if (edges && nodes) {
-    const restrictionEdge = edges.find(e => e.source === node.id)
-    if (restrictionEdge) {
-      const restrictionNode = nodes.find(n => n.id === restrictionEdge.target)
-      if (restrictionNode && restrictionNode.type === 'restriction') {
-        // Create value element with restriction
-        const valueElement = attr.ele("ids:value")
-        buildValueRestriction(valueElement, restrictionNode)
-      } else if (data.value) {
-        // Simple value constraint
-        idsSimple(attr, "ids:value", data.value)
-      }
-    } else if (data.value) {
-      // Simple value constraint
-      idsSimple(attr, "ids:value", data.value)
-    }
-  } else if (data.value) {
-    // Simple value constraint
-    idsSimple(attr, "ids:value", data.value)
-  }
+  buildValue(attr, data, restriction)
 }
 
-function buildClassificationFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string, edges?: GraphEdge[], nodes?: GraphNode[]) {
+function buildClassificationFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
-  const attrs: any = {}
-  if (cardinality) {
-    attrs.cardinality = cardinality
-  }
-  if (data.uri) {
-    attrs.uri = data.uri
-  }
-
-  // Instructions attribute for requirement classifications (optional)
-  if (instructions || data.instructions) {
-    attrs.instructions = instructions || data.instructions
-  }
-
-  const cls = parent.ele("ids:classification", attrs)
+  const cls = parent.ele("ids:classification", requirementAttrs(data, cardinality, true))
 
   // Per IDS XSD schema, 'value' must come before 'system'
-  // Handle restrictions by checking for connected restriction nodes
-  if (edges && nodes) {
-    const restrictionEdge = edges.find(e => e.source === node.id)
-    if (restrictionEdge) {
-      const restrictionNode = nodes.find(n => n.id === restrictionEdge.target)
-      if (restrictionNode && restrictionNode.type === 'restriction') {
-        // Create value element with restriction
-        const valueElement = cls.ele("ids:value")
-        buildValueRestriction(valueElement, restrictionNode)
-      } else if (data.value) {
-        // Simple value constraint
-        idsSimple(cls, "ids:value", data.value)
-      }
-    } else if (data.value) {
-      // Simple value constraint
-      idsSimple(cls, "ids:value", data.value)
-    }
-  } else if (data.value) {
-    // Simple value constraint
-    idsSimple(cls, "ids:value", data.value)
-  }
+  buildValue(cls, data, restriction)
 
-  // System must come after value per IDS XSD schema.
   // The system element is XSD-required (minOccurs="1"), so we can't omit it
   // when the user wants "match any classification". Emit a pattern restriction
   // that matches any non-empty string — this is unambiguously "any system"
@@ -461,62 +300,17 @@ function buildClassificationFacet(node: GraphNode, parent: any, cardinality?: st
   }
 }
 
-function buildMaterialFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string, edges?: GraphEdge[], nodes?: GraphNode[]) {
+function buildMaterialFacet(node: GraphNode, restriction: GraphNode | undefined, parent: any, cardinality?: string) {
   const data = node.data as any
-  const attrs: any = {}
-  if (cardinality) {
-    attrs.cardinality = cardinality
-  }
-  if (data.uri) {
-    attrs.uri = data.uri
-  }
-
-  // Instructions attribute for requirement materials (optional)
-  if (instructions || data.instructions) {
-    attrs.instructions = instructions || data.instructions
-  }
-
-  const mat = parent.ele("ids:material", attrs)
-
-  // Handle restrictions by checking for connected restriction nodes
-  if (edges && nodes) {
-    const restrictionEdge = edges.find(e => e.source === node.id)
-    if (restrictionEdge) {
-      const restrictionNode = nodes.find(n => n.id === restrictionEdge.target)
-      if (restrictionNode && restrictionNode.type === 'restriction') {
-        // Create value element with restriction
-        const valueElement = mat.ele("ids:value")
-        buildValueRestriction(valueElement, restrictionNode)
-      } else if (data.value) {
-        // Simple value constraint
-        idsSimple(mat, "ids:value", data.value)
-      }
-    } else if (data.value) {
-      // Simple value constraint
-      idsSimple(mat, "ids:value", data.value)
-    }
-  } else if (data.value) {
-    // Simple value constraint
-    idsSimple(mat, "ids:value", data.value)
-  }
+  buildValue(parent.ele("ids:material", requirementAttrs(data, cardinality, true)), data, restriction)
 }
 
-function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string, instructions?: string) {
+function buildPartOfFacet(node: GraphNode, parent: any, cardinality?: string) {
   const data = node.data as any
-  const attrs: any = {}
-  if (cardinality) {
-    attrs.cardinality = cardinality
-  }
-  if (data.relation) {
-    attrs.relation = data.relation
-  }
-
-  // Instructions attribute for requirement partOf (optional)
-  if (instructions || data.instructions) {
-    attrs.instructions = instructions || data.instructions
-  }
-
-  const partOf = parent.ele("ids:partOf", attrs)
+  const partOf = parent.ele("ids:partOf", {
+    ...(data.relation && { relation: data.relation }),
+    ...requirementAttrs(data, cardinality),
+  })
   const entity = partOf.ele("ids:entity")
   idsSimple(entity, "ids:name", data.entity.toUpperCase())
 }

@@ -19,12 +19,25 @@ Use the Entity Facet to specify which elements your specification applies to:
 
 **Example:** To target all walls, set IFC Class to `IfcWall`
 
+An applicability without an entity is valid too. A property, classification or other facet alone then decides which elements are checked.
+
 ### As Requirement
 
 Use the Entity Facet to require elements be a specific type:
 
 1. Add an Entity Facet node to the Requirements section
 2. Configure the required entity type
+
+### Several Entities
+
+To accept more than one IFC class, select the entity and pick further classes under **Or any of these**. An element matches if it is any of them. These give the same result:
+
+- Several entity nodes connected to the same port
+- An entity connected through a Restriction node with an enumeration: `entity → restriction → spec`
+
+All three export as one entity facet with a list of names, because every facet in a section has to match and no element is both an `IfcWall` and an `IfcSlab`.
+
+Entities with different predefined types, or with a pattern, cannot share a facet. Give each its own specification.
 
 ## IFC Class Hierarchy
 
@@ -107,7 +120,7 @@ You can use pattern matching for predefined types:
 - IFC Class names are **case-insensitive** in IDS
 - Predefined Types are matched **case-insensitively**
 - When no Predefined Type is specified, all subtypes match
-- Entity Facet checks both the element class and its inheritance chain
+- Entity Facet matches the exact class. Subclasses are not included, so list each class you need
 
 ## IFC Class Reference
 

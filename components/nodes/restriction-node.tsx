@@ -52,7 +52,7 @@ export function RestrictionNode({ data, selected }: FacetNodeProps<RestrictionNo
                 type="target"
                 position={Position.Left}
                 className="w-3 h-3 bg-blue-500 border-2 border-white hover:bg-blue-600 transition-colors"
-                title="Connect from facet nodes (property, attribute, material, classification)"
+                title="Connect from facet nodes (entity, property, attribute, material, classification)"
             />
             <Handle
                 type="source"

@@ -128,41 +128,21 @@ export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
     let applicabilityCount = 0
     let requirementsCount = 0
 
-    const applicability = spec.applicability || spec.Applicability
-    if (applicability) {
-      // Check if applicability section exists but is empty (has attributes but no children)
-      const hasEntities = Array.isArray(applicability.entity) || applicability.entity
-      const hasProperties = Array.isArray(applicability.property) || applicability.property
-      const hasAttributes = Array.isArray(applicability.attribute) || applicability.attribute
-      const hasClassifications = Array.isArray(applicability.classification) || applicability.classification
-      const hasMaterials = Array.isArray(applicability.material) || applicability.material
-      const hasPartOf = Array.isArray(applicability.partOf) || applicability.partOf
-
-      const isEmptyApplicability = !hasEntities && !hasProperties && !hasAttributes &&
-        !hasClassifications && !hasMaterials && !hasPartOf
-
-      if (isEmptyApplicability) {
-        // Store empty applicability info in spec node
-        specNode.data.hasEmptyApplicability = true
-        const minOccurs = applicability.minOccurs || applicability.minoccurs
-        const maxOccurs = applicability.maxOccurs || applicability.maxoccurs
-        specNode.data.applicabilityMinOccurs = minOccurs || undefined
-        specNode.data.applicabilityMaxOccurs = maxOccurs || undefined
-        // Convert to cardinality for easier UI handling
-        specNode.data.applicabilityCardinality = cardinalityFromOccurs(minOccurs, maxOccurs)
-      } else {
-        parseApplicability(applicability, {
-          specId,
-          nodes,
-          edges,
-          counters,
-          baseY: sectionBaseY,
-          specPosition: specNode.position,
-          applicabilityCountRef: () => applicabilityCount,
-          incrementApplicability: () => { applicabilityCount += 1 },
-        })
-      }
-    }
+    const applicability = spec.applicability || spec.Applicability || {}
+    specNode.data.applicabilityCardinality = cardinalityFromOccurs(
+      applicability.minOccurs ?? applicability.minoccurs,
+      applicability.maxOccurs ?? applicability.maxoccurs,
+    )
+    parseApplicability(applicability, {
+      specId,
+      nodes,
+      edges,
+      counters,
+      baseY: sectionBaseY,
+      specPosition: specNode.position,
+      applicabilityCountRef: () => applicabilityCount,
+      incrementApplicability: () => { applicabilityCount += 1 },
+    })
 
     const requirements = spec.requirements || spec.Requirements
     if (requirements) {
@@ -208,35 +188,7 @@ interface RequirementsContext extends SectionContext {
 }
 
 function parseApplicability(applicability: any, ctx: ApplicabilityContext) {
-  const entities = toArray(applicability.entity)
-  entities.forEach(entity => {
-    const name = getSimpleValue(entity?.name)
-    const predefinedType = getSimpleValue(entity?.predefinedType)
-
-    const position = calculateNodePosition(
-      "entity",
-      "applicability",
-      ctx.nodes,
-      ctx.edges,
-      ctx.specId,
-      getLayoutConfig(ctx)
-    )
-
-    const entityId = createNodeId(ctx.counters, "entity")
-    const node: GraphNode = {
-      id: entityId,
-      type: "entity",
-      position,
-      data: {
-        name: (name || "IFCENTITY").toUpperCase(),
-        predefinedType: predefinedType || "",
-      },
-    }
-    ctx.nodes.push(node)
-
-    addEdge(ctx.edges, ctx.counters, entityId, ctx.specId, "applicability")
-    ctx.incrementApplicability()
-  })
+  toArray(applicability.entity).forEach(entity => createEntityFacet(entity, ctx, "applicability"))
 
   const properties = toArray(applicability.property)
   properties.forEach(property => {
@@ -323,38 +275,7 @@ function parseApplicability(applicability: any, ctx: ApplicabilityContext) {
 }
 
 function parseRequirements(requirements: any, ctx: RequirementsContext) {
-  // Parse entity facets in requirements
-  const entities = toArray(requirements.entity)
-  entities.forEach(entity => {
-    const name = getSimpleValue(entity?.name)
-    const predefinedType = getSimpleValue(entity?.predefinedType)
-
-    const position = calculateNodePosition(
-      "entity",
-      "requirements",
-      ctx.nodes,
-      ctx.edges,
-      ctx.specId,
-      getLayoutConfig(ctx)
-    )
-
-    const entityId = createNodeId(ctx.counters, "entity")
-    const node: GraphNode = {
-      id: entityId,
-      type: "entity",
-      position,
-      data: {
-        name: name?.toUpperCase() || "",
-        predefinedType: predefinedType || "",
-        ...(entity?.cardinality ? { cardinality: entity.cardinality as Cardinality } : {}),
-        ...(entity?.instructions ? { instructions: entity.instructions } : {}),
-      },
-    }
-
-    ctx.nodes.push(node)
-    addEdge(ctx.edges, ctx.counters, entityId, ctx.specId, "requirements")
-    ctx.incrementRequirements()
-  })
+  toArray(requirements.entity).forEach(entity => createEntityFacet(entity, ctx, "requirements"))
 
   const properties = toArray(requirements.property)
   properties.forEach(property => {
@@ -448,6 +369,30 @@ function parseRequirements(requirements: any, ctx: RequirementsContext) {
     ctx.nodes.push(node)
     addEdge(ctx.edges, ctx.counters, nodeId, ctx.specId, "requirements")
     ctx.incrementRequirements()
+  })
+}
+
+function createEntityFacet(
+  entity: any,
+  ctx: ApplicabilityContext | RequirementsContext,
+  targetHandle: "applicability" | "requirements",
+) {
+  const { simpleValue, restriction } = parseValueNode(entity?.name)
+  const isList = restriction?.restrictionType === "enumeration"
+  const names = (isList ? restriction?.values ?? [] : [simpleValue ?? ""]).map(name => name.toUpperCase())
+
+  createFacetWithOptionalRestriction({
+    ctx,
+    targetHandle,
+    type: "entity",
+    data: {
+      name: names[0],
+      ...(names.length > 1 && { alternativeNames: names.slice(1) }),
+      predefinedType: getSimpleValue(entity?.predefinedType) || "",
+      ...(entity?.instructions ? { instructions: entity.instructions } : {}),
+    },
+    // A list lives on the entity itself; patterns and the like get a restriction node
+    valueNode: restriction && !isList ? entity.name : undefined,
   })
 }
 

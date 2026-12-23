@@ -4,46 +4,38 @@ import { Handle } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Box } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
-import type { Cardinality, EntityNodeData } from "@/lib/graph-types"
+import type { EntityNodeData } from "@/lib/graph-types"
 import type { FacetNodeProps } from "./facet-node-props"
+import { getEntityNames } from "@/lib/spec-facets"
 import { getFacetSourcePosition } from "./use-source-handle-position"
-
-// Helper function to get cardinality badge styling
-function getCardinalityBadge(cardinality?: Cardinality) {
-  if (!cardinality || cardinality === "required") {
-    return { label: "R", title: "Required", color: "bg-emerald-500 text-white" }
-  }
-  if (cardinality === "optional") {
-    return { label: "O", title: "Optional", color: "bg-amber-500 text-white" }
-  }
-  if (cardinality === "prohibited") {
-    return { label: "P", title: "Prohibited", color: "bg-red-500 text-white" }
-  }
-  return { label: "R", title: "Required", color: "bg-emerald-500 text-white" }
-}
 
 export function EntityNode({ data, selected }: FacetNodeProps<EntityNodeData>) {
   const facet = getFacet("entity")
   const showCardinality = data.isInRequirements === true
-  const badge = showCardinality ? getCardinalityBadge(data.cardinality) : null
+  const names = getEntityNames(data)
+  const [name, ...alternatives] = names
+  const predefinedType = data.predefinedType === "None" ? "" : data.predefinedType
 
   return (
     <Card
-      className={`min-w-[200px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
+      className={`min-w-[200px] max-w-[280px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
     >
       <div className="p-3">
         <div className="flex items-center gap-2 mb-1">
           <div className={`p-1.5 rounded ${facet.iconBg}`}>
             <Box className={`h-4 w-4 ${facet.text}`} />
           </div>
-          <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate">{data.name || "Entity"}</h3>
+          <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate">{name || (data.hasRestriction ? "Restricted entity" : "Entity")}</h3>
         </div>
         <div className="flex items-center justify-between gap-2">
-          {data.predefinedType && <p className="text-xs text-muted-foreground font-mono">{data.predefinedType}</p>}
-          {!data.predefinedType && <p className="text-xs text-muted-foreground font-mono">Entity</p>}
-          {badge && (
-            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${badge.color}`} title={badge.title}>
-              {badge.label}
+          <p className="text-xs text-muted-foreground font-mono truncate" title={alternatives.length > 0 ? names.join(" or ") : undefined}>
+            {alternatives.length > 0 && <span className="text-foreground">or {alternatives.join(", ")}</span>}
+            {alternatives.length > 0 && predefinedType && " · "}
+            {predefinedType || (alternatives.length === 0 && "Entity")}
+          </p>
+          {showCardinality && (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500 text-white" title="Required">
+              R
             </span>
           )}
         </div>

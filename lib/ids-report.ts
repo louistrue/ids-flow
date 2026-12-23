@@ -56,7 +56,7 @@ function describeRestriction(r: Restriction): string {
     .map((e) => e?.value)
     .filter((v): v is string => v != null)
   if (enums.length) {
-    parts.push(enums.length === 1 ? `“${enums[0]}”` : `one of: ${enums.join(", ")}`)
+    parts.push(enums.length === 1 ? `“${esc(enums[0])}”` : `one of: ${enums.map(esc).join(", ")}`)
   }
 
   const patterns = toArray<{ value?: string }>(r.pattern)

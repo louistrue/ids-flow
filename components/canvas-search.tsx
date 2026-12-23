@@ -19,6 +19,7 @@ import {
 import { cn } from "@/lib/utils"
 import { FACET_COLORS, type FacetType } from "@/lib/facet-colors"
 import type { GraphNode } from "@/lib/graph-types"
+import { getEntityNames } from "@/lib/spec-facets"
 
 interface CanvasSearchProps {
   nodes: GraphNode[]
@@ -65,7 +66,7 @@ function toSearchItem(node: GraphNode): SearchItem {
       extra.push(str(d.identifier), str(d.instructions))
       break
     case "entity":
-      primary = str(d.name) || "Entity"
+      primary = getEntityNames(d).join(", ") || "Entity"
       detail = str(d.predefinedType)
       break
     case "property":

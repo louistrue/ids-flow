@@ -1,0 +1,112 @@
+import type { EntityNodeData, GraphEdge, GraphNode, RestrictionNodeData } from "./graph-types"
+
+export type SpecSection = "applicability" | "requirements"
+
+/** A facet in a specification section, with the restriction node on its connection, if any. */
+export interface SectionFacet {
+  facet: GraphNode
+  restriction?: GraphNode
+}
+
+/**
+ * The facets wired into one section of a specification, either directly
+ * (facet -> spec) or through a restriction (facet -> restriction -> spec).
+ * A facet can feed several specifications, so its restriction is looked up for
+ * this section only.
+ */
+export function getSectionFacets(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  specId: string,
+  section: SpecSection,
+): SectionFacet[] {
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const found = new Map<string, SectionFacet>()
+
+  for (const edge of edges) {
+    if (edge.target !== specId || edge.targetHandle !== section) continue
+    const source = byId.get(edge.source)
+    if (!source) continue
+
+    if (source.type === "restriction") {
+      for (const incoming of edges) {
+        const facet = incoming.target === source.id ? byId.get(incoming.source) : undefined
+        if (facet && !found.get(facet.id)?.restriction) found.set(facet.id, { facet, restriction: source })
+      }
+    } else if (!found.has(source.id)) {
+      found.set(source.id, { facet: source, restriction: danglingRestriction(source.id, byId, edges) })
+    }
+  }
+
+  return [...found.values()]
+}
+
+/** A restriction attached to the facet but not wired on to any specification. */
+function danglingRestriction(facetId: string, byId: Map<string, GraphNode>, edges: GraphEdge[]): GraphNode | undefined {
+  for (const edge of edges) {
+    if (edge.source !== facetId) continue
+    const target = byId.get(edge.target)
+    if (target?.type === "restriction" && !edges.some(e => e.source === target.id)) return target
+  }
+  return undefined
+}
+
+/** One <ids:entity> facet: any of `names`, or whatever `nameRestriction` allows. */
+export interface EntityFacet {
+  names: string[]
+  nameRestriction?: GraphNode
+  predefinedType: string
+  instructions: string[]
+}
+
+const unique = (values: string[]) => [...new Set(values)]
+
+/** All entity names on an entity node, in the order the user listed them. */
+export function getEntityNames(data: Partial<EntityNodeData>, restriction?: RestrictionNodeData): string[] {
+  const listed = restriction?.restrictionType === "enumeration" ? restriction.values ?? [] : []
+  return unique(
+    [data.name, ...(data.alternativeNames ?? []), ...listed]
+      .map(name => (name ?? "").trim().toUpperCase())
+      .filter(Boolean),
+  )
+}
+
+/**
+ * Combine the entity nodes of one section into as few IDS entity facets as
+ * possible. Facets in a section are ANDed and an element has exactly one
+ * class, so separate facets for IFCWALL and IFCSLAB can never both match. The
+ * XSD also allows only one entity in applicability. Entity nodes side by side
+ * therefore mean "any of these" and become one facet with a list of names.
+ *
+ * Nodes with different predefined types stay apart: a single facet would also
+ * match the combinations nobody asked for. So do pattern and length
+ * restrictions, which cannot be joined with a list.
+ */
+export function mergeEntityFacets(facets: SectionFacet[]): EntityFacet[] {
+  const merged: EntityFacet[] = []
+
+  for (const { facet, restriction } of facets) {
+    if (facet.type !== "entity") continue
+    const data = facet.data as unknown as EntityNodeData
+    const restrictionData = restriction?.data as RestrictionNodeData | undefined
+    // "None" was stored by the predefined type dropdown in earlier versions.
+    const predefinedType = !data.predefinedType || data.predefinedType === "None" ? "" : data.predefinedType
+    const instructions = data.instructions ? [data.instructions] : []
+
+    if (restriction && restrictionData?.restrictionType !== "enumeration") {
+      merged.push({ names: [], nameRestriction: restriction, predefinedType, instructions })
+      continue
+    }
+
+    const names = getEntityNames(data, restrictionData)
+    const match = merged.find(m => !m.nameRestriction && m.predefinedType === predefinedType)
+    if (match) {
+      match.names = unique([...match.names, ...names])
+      match.instructions = unique([...match.instructions, ...instructions])
+    } else {
+      merged.push({ names, predefinedType, instructions })
+    }
+  }
+
+  return merged
+}
