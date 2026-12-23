@@ -1,4 +1,5 @@
 import type { EntityNodeData, GraphNode, GraphEdge } from './graph-types'
+import { getEmptyFieldRestrictions, getFieldRestriction } from './field-restrictions'
 import { getEntityNames, getSectionFacets, mergeEntityFacets } from './spec-facets'
 import { ENTITY_CONFLICT_HINT } from './ids-xml-converter'
 import { validateDataType, isPropertyDataTypeValid, getAllSimpleTypes, ensurePropertyDataTypeCache, type IFCVersion } from './ifc-schema'
@@ -124,7 +125,7 @@ export async function validateGraphClientSide(
         }
 
         // Check for required fields (a property facet requires both per the IDS schema)
-        if (!data.propertySet) {
+        if (!data.propertySet && !getFieldRestriction(data, 'propertySet')) {
             issues.push({
                 severity: 'warning',
                 category: 'ids-schema',
@@ -135,7 +136,7 @@ export async function validateGraphClientSide(
             })
         }
 
-        if (!data.baseName) {
+        if (!data.baseName && !getFieldRestriction(data, 'baseName')) {
             issues.push({
                 severity: 'warning',
                 category: 'ids-schema',
@@ -162,6 +163,29 @@ export async function validateGraphClientSide(
                 nodeId: node.id,
                 nodeType: 'entity',
                 field: 'name',
+            })
+        }
+    }
+
+    // A restriction with nothing in it is valid XML but allows any text.
+    for (const node of nodes) {
+        for (const { field, label } of getEmptyFieldRestrictions(node)) {
+            issues.push({
+                severity: 'error',
+                category: 'ids-schema',
+                message: `${label} is set to a restriction without any values. Add one, or use one exact value.`,
+                nodeId: node.id,
+                nodeType: node.type,
+                field,
+            })
+        }
+        if (node.type === 'partOf' && (node.data as any).cardinality === 'optional') {
+            issues.push({
+                severity: 'error',
+                category: 'ids-schema',
+                message: 'IDS has no optional Part Of requirement. Make it required or prohibited, or remove it.',
+                nodeId: node.id,
+                nodeType: 'partOf',
             })
         }
     }

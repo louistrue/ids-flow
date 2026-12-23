@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card"
 import { Tag, Filter } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { getFacet } from "@/lib/facet-colors"
+import { describeField } from "@/lib/field-restrictions"
 import type { Cardinality, PropertyNodeData } from "@/lib/graph-types"
 import type { FacetNodeProps } from "./facet-node-props"
 import { getFacetSourcePosition } from "./use-source-handle-position"
@@ -30,14 +31,14 @@ export function PropertyNode({ data, selected }: FacetNodeProps<PropertyNodeData
 
   return (
     <Card
-      className={`min-w-[220px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
+      className={`min-w-[220px] max-w-[320px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
     >
       <div className="p-3">
         <div className="flex items-center gap-2 mb-2">
           <div className={`p-1.5 rounded ${facet.iconBg}`}>
             <Tag className={`h-4 w-4 ${facet.text}`} />
           </div>
-          <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate">{data.baseName}</h3>
+          <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate" title={describeField(data, "baseName")}>{describeField(data, "baseName")}</h3>
           {data.entityContext && (
             <Badge variant="secondary" className="text-xs">
               <Filter className="h-3 w-3 mr-1" />
@@ -47,7 +48,7 @@ export function PropertyNode({ data, selected }: FacetNodeProps<PropertyNodeData
         </div>
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-1">
-            <p className="text-xs text-muted-foreground font-mono">{data.propertySet}</p>
+            <p className="text-xs text-muted-foreground font-mono break-all">{describeField(data, "propertySet")}</p>
             <p className="text-xs text-muted-foreground">
               <span className={facet.text}>{data.dataType}</span>
               {data.value ? (

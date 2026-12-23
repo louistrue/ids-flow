@@ -62,16 +62,21 @@ function describeRestriction(r: Restriction): string {
   const patterns = toArray<{ value?: string }>(r.pattern)
     .map((p) => p?.value)
     .filter((v): v is string => v != null)
-  for (const p of patterns) {
+  if (patterns.length) {
     // The converter emits ".+" as the "match any non-empty value" sentinel.
-    parts.push(p === ".+" ? "any value" : `matching pattern <code>${esc(p)}</code>`)
+    parts.push(patterns.includes(".+")
+      ? "any value"
+      : `matching pattern ${patterns.map((p) => `<code>${esc(p)}</code>`).join(" or ")}`)
   }
 
   const min = r.minInclusive?.value ?? r.minExclusive?.value
   const max = r.maxInclusive?.value ?? r.maxExclusive?.value
-  if (min != null && max != null) parts.push(`between ${esc(min)} and ${esc(max)}`)
-  else if (min != null) parts.push(`≥ ${esc(min)}`)
-  else if (max != null) parts.push(`≤ ${esc(max)}`)
+  const exclusive = r.minExclusive?.value != null || r.maxExclusive?.value != null
+  if (min != null && max != null && !exclusive) parts.push(`between ${esc(min)} and ${esc(max)}`)
+  else {
+    if (min != null) parts.push(`${r.minExclusive?.value != null ? "&gt;" : "≥"} ${esc(min)}`)
+    if (max != null) parts.push(`${r.maxExclusive?.value != null ? "&lt;" : "≤"} ${esc(max)}`)
+  }
 
   const minLen = r.minLength?.value
   const maxLen = r.maxLength?.value
@@ -195,8 +200,7 @@ function describeFacet(kind: FacetKind, f: any): DescribedFacet {
         : "any material"
       break
     case "partOf": {
-      const entName = describeSlot(f?.entity?.name)
-      text = `<strong>${entName}</strong>`
+      text = describeEntityFacet(f?.entity)
       if (f?.relation) text += ` · via ${esc(f.relation)}`
       break
     }

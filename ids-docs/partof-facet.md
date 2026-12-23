@@ -5,6 +5,7 @@ Filter or require elements based on their relationship to other elements in the 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | **Entity** | Yes | The IFC class of the parent element |
+| **Predefined Type** | No | The predefined type of the parent element |
 | **Relation** | No | Specific relationship type to check |
 
 ## Using in IDSedit
@@ -28,7 +29,7 @@ Require elements to be part of a larger element:
 
 ## Supported Relationships
 
-The PartOf Facet can check six types of IFC relationships:
+The PartOf Facet can check six types of IFC relationships. IDS treats the last two, around openings, as one choice:
 
 ### IfcRelAggregates
 

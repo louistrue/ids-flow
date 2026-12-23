@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
     Dialog,
     DialogContent,
@@ -18,6 +18,8 @@ import type { IdsMetadata } from "@/lib/graph-types"
 interface IdsExportDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
+    /** What is known about the file so far, e.g. from the imported IDS. */
+    metadata?: IdsMetadata | null
     onExport: (metadata?: IdsMetadata) => void
 }
 
@@ -28,7 +30,7 @@ function isValidEmail(email: string): boolean {
     return pattern.test(email.trim())
 }
 
-export function IdsExportDialog({ open, onOpenChange, onExport }: IdsExportDialogProps) {
+export function IdsExportDialog({ open, onOpenChange, metadata: known, onExport }: IdsExportDialogProps) {
     const [title, setTitle] = useState("")
     const [author, setAuthor] = useState("")
     const [authorError, setAuthorError] = useState("")
@@ -37,6 +39,19 @@ export function IdsExportDialog({ open, onOpenChange, onExport }: IdsExportDialo
     const [description, setDescription] = useState("")
     const [purpose, setPurpose] = useState("")
     const [milestone, setMilestone] = useState("")
+
+    // Start from what the file already says each time the dialog opens
+    useEffect(() => {
+        if (!open) return
+        setTitle(known?.title ?? "")
+        setAuthor(known?.author ?? "")
+        setAuthorError("")
+        setCopyright(known?.copyright ?? "")
+        setVersion(known?.version ?? "")
+        setDescription(known?.description ?? "")
+        setPurpose(known?.purpose ?? "")
+        setMilestone(known?.milestone ?? "")
+    }, [open, known])
 
     // Check if user has entered any metadata
     const hasMetadata = title.trim() !== "" ||
@@ -74,15 +89,6 @@ export function IdsExportDialog({ open, onOpenChange, onExport }: IdsExportDialo
         }
         onExport(metadata)
         onOpenChange(false)
-        // Reset form
-        setTitle("")
-        setAuthor("")
-        setAuthorError("")
-        setCopyright("")
-        setVersion("")
-        setDescription("")
-        setPurpose("")
-        setMilestone("")
     }
 
     const handleAuthorChange = (value: string) => {
@@ -200,15 +206,6 @@ export function IdsExportDialog({ open, onOpenChange, onExport }: IdsExportDialo
                     {hasMetadata ? (
                         <>
                             <Button variant="outline" onClick={() => {
-                                // Reset and export without metadata
-                                setTitle("")
-                                setAuthor("")
-                                setAuthorError("")
-                                setCopyright("")
-                                setVersion("")
-                                setDescription("")
-                                setPurpose("")
-                                setMilestone("")
                                 onExport(undefined)
                                 onOpenChange(false)
                             }}>

@@ -443,6 +443,7 @@ export function SpecificationEditor() {
         pretty: true,
         ...(metadata && { metadata })
       })
+      if (metadata) setIdsMetadata(metadata)
 
       const blob = new Blob([xml], { type: "application/xml" })
       const url = URL.createObjectURL(blob)
@@ -515,6 +516,7 @@ export function SpecificationEditor() {
         setNodes(canvasData.nodes)
         setEdges(canvasData.edges)
         setSelectedNode(null)
+        setIdsMetadata(null)
 
         // Auto-select the first spec node from the import so the user lands
         // on something meaningful in the inspector instead of "No Selection".
@@ -1121,6 +1123,7 @@ export function SpecificationEditor() {
       <IdsExportDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
+        metadata={idsMetadata}
         onExport={handleExportWithMetadata}
       />
 

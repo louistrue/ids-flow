@@ -4,6 +4,7 @@ import { Handle } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Database } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
+import { describeField } from "@/lib/field-restrictions"
 import type { Cardinality, AttributeNodeData } from "@/lib/graph-types"
 import type { FacetNodeProps } from "./facet-node-props"
 import { getFacetSourcePosition } from "./use-source-handle-position"
@@ -29,14 +30,14 @@ export function AttributeNode({ data, selected }: FacetNodeProps<AttributeNodeDa
 
     return (
         <Card
-            className={`min-w-[200px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
+            className={`min-w-[200px] max-w-[320px] bg-card border-2 transition-all ${selected ? `${facet.border} ring-2 ${facet.ring}` : "border-border"}`}
         >
             <div className="p-3">
                 <div className="flex items-center gap-2 mb-2">
                     <div className={`p-1.5 rounded ${facet.iconBg}`}>
                         <Database className={`h-4 w-4 ${facet.text}`} />
                     </div>
-                    <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate">{data.name}</h3>
+                    <h3 className="font-semibold text-sm text-foreground font-mono flex-1 truncate" title={describeField(data, "name")}>{describeField(data, "name")}</h3>
                 </div>
                 <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1">

@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser"
 import type { GraphNode, GraphEdge, RestrictionNodeData, Cardinality, IdsMetadata } from "./graph-types"
+import type { FieldRestrictions } from "./field-restrictions"
 import { DEFAULT_LAYOUT_CONFIG, calculateNodePosition, type LayoutConfig } from "./node-layout"
-import { normalizePropertyName } from "./ifc-schema"
 
 export interface ParsedIdsGraph {
   nodes: GraphNode[]
@@ -51,6 +51,8 @@ const parser = new XMLParser({
   attributeNamePrefix: "",
   removeNSPrefix: true,
   trimValues: true,
+  // Everything in IDS is text: as numbers, "42.0" and "1e3" would come out as "42" and "1000"
+  parseTagValue: false,
 })
 
 export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
@@ -71,7 +73,7 @@ export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
 
   // Parse IDS-level metadata from <info> block
   const metadata: IdsMetadata | undefined = root.info ? {
-    title: root.info.title || "Untitled IDS",
+    title: root.info.title ?? "",
     copyright: root.info.copyright,
     version: root.info.version,
     description: root.info.description,
@@ -146,6 +148,7 @@ export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
 
     const requirements = spec.requirements || spec.Requirements
     if (requirements) {
+      if (requirements.description) specNode.data.requirementsDescription = requirements.description
       parseRequirements(requirements, {
         specId,
         nodes,
@@ -187,198 +190,126 @@ interface RequirementsContext extends SectionContext {
   incrementRequirements: () => void
 }
 
+type SectionName = "applicability" | "requirements"
+
 function parseApplicability(applicability: any, ctx: ApplicabilityContext) {
-  toArray(applicability.entity).forEach(entity => createEntityFacet(entity, ctx, "applicability"))
-
-  const properties = toArray(applicability.property)
-  properties.forEach(property => {
-    createFacetWithOptionalRestriction({
-      ctx,
-      targetHandle: "applicability",
-      type: "property",
-      data: {
-        propertySet: getSimpleValue(property?.propertySet) || "",
-        baseName: normalizePropertyName(getSimpleValue(property?.baseName) || ""),
-        dataType: extractDataType(property, property?.value),
-      },
-      valueNode: property?.value,
-    })
-  })
-
-  const attributes = toArray(applicability.attribute)
-  attributes.forEach(attribute => {
-    createFacetWithOptionalRestriction({
-      ctx,
-      targetHandle: "applicability",
-      type: "attribute",
-      data: {
-        name: getSimpleValue(attribute?.name) || "",
-      },
-      valueNode: attribute?.value,
-    })
-  })
-
-  const classifications = toArray(applicability.classification)
-  classifications.forEach(classification => {
-    createFacetWithOptionalRestriction({
-      ctx,
-      targetHandle: "applicability",
-      type: "classification",
-      data: {
-        system: getSimpleValue(classification?.system) || "",
-        uri: classification?.uri || "",
-      },
-      valueNode: classification?.value,
-    })
-  })
-
-  const materials = toArray(applicability.material)
-  materials.forEach(material => {
-    createFacetWithOptionalRestriction({
-      ctx,
-      targetHandle: "applicability",
-      type: "material",
-      data: {
-        value: getSimpleValue(material?.value) || "",
-        uri: material?.uri || "",
-      },
-      valueNode: material?.value,
-    })
-  })
-
-  const partOfs = toArray(applicability.partOf)
-  partOfs.forEach(partOf => {
-    const position = calculateNodePosition(
-      "partOf",
-      "applicability",
-      ctx.nodes,
-      ctx.edges,
-      ctx.specId,
-      getLayoutConfig(ctx)
-    )
-
-    const nodeId = createNodeId(ctx.counters, "partOf")
-    const node: GraphNode = {
-      id: nodeId,
-      type: "partOf",
-      position,
-      data: {
-        entity: (getSimpleValue(partOf?.entity?.name) || "").toUpperCase(),
-        relation: partOf?.relation || "",
-      },
-    }
-
-    ctx.nodes.push(node)
-    addEdge(ctx.edges, ctx.counters, nodeId, ctx.specId, "applicability")
-    ctx.incrementApplicability()
-  })
+  parseFacets(applicability, ctx, "applicability")
 }
 
 function parseRequirements(requirements: any, ctx: RequirementsContext) {
-  toArray(requirements.entity).forEach(entity => createEntityFacet(entity, ctx, "requirements"))
+  parseFacets(requirements, ctx, "requirements")
+}
 
-  const properties = toArray(requirements.property)
-  properties.forEach(property => {
+function parseFacets(section: any, ctx: ApplicabilityContext | RequirementsContext, targetHandle: SectionName) {
+  toArray(section.entity).forEach(entity => createEntityFacet(entity, ctx, targetHandle))
+
+  toArray<any>(section.property).forEach(property => {
     createFacetWithOptionalRestriction({
       ctx,
-      targetHandle: "requirements",
+      targetHandle,
       type: "property",
       data: {
-        propertySet: getSimpleValue(property?.propertySet) || "",
-        baseName: normalizePropertyName(getSimpleValue(property?.baseName) || ""),
-        dataType: extractDataType(property, property?.value),
-        ...(property?.cardinality ? { cardinality: property.cardinality as Cardinality } : {}),
-        ...(property?.uri ? { uri: property.uri } : {}),
-        ...(property?.instructions ? { instructions: property.instructions } : {}),
+        ...parseFields({ propertySet: property?.propertySet, baseName: property?.baseName }),
+        dataType: extractDataType(property),
+        ...parseRequirementAttributes(property),
       },
       valueNode: property?.value,
     })
   })
 
-  const attributes = toArray(requirements.attribute)
-  attributes.forEach(attribute => {
+  toArray<any>(section.attribute).forEach(attribute => {
     createFacetWithOptionalRestriction({
       ctx,
-      targetHandle: "requirements",
+      targetHandle,
       type: "attribute",
-      data: {
-        name: getSimpleValue(attribute?.name) || "",
-        ...(attribute?.cardinality ? { cardinality: attribute.cardinality as Cardinality } : {}),
-        ...(attribute?.instructions ? { instructions: attribute.instructions } : {}),
-      },
+      data: { ...parseFields({ name: attribute?.name }), ...parseRequirementAttributes(attribute) },
       valueNode: attribute?.value,
     })
   })
 
-  const classifications = toArray(requirements.classification)
-  classifications.forEach(classification => {
+  toArray<any>(section.classification).forEach(classification => {
     createFacetWithOptionalRestriction({
       ctx,
-      targetHandle: "requirements",
+      targetHandle,
       type: "classification",
       data: {
-        system: getSimpleValue(classification?.system) || "",
-        ...(classification?.uri ? { uri: classification.uri } : {}),
-        ...(classification?.cardinality ? { cardinality: classification.cardinality as Cardinality } : {}),
-        ...(classification?.instructions ? { instructions: classification.instructions } : {}),
+        ...parseFields({ system: isAnyText(classification?.system) ? undefined : classification?.system }),
+        ...parseRequirementAttributes(classification),
       },
       valueNode: classification?.value,
     })
   })
 
-  const materials = toArray(requirements.material)
-  materials.forEach(material => {
+  toArray<any>(section.material).forEach(material => {
     createFacetWithOptionalRestriction({
       ctx,
-      targetHandle: "requirements",
+      targetHandle,
       type: "material",
-      data: {
-        value: getSimpleValue(material?.value) || "",
-        ...(material?.uri ? { uri: material.uri } : {}),
-        ...(material?.cardinality ? { cardinality: material.cardinality as Cardinality } : {}),
-        ...(material?.instructions ? { instructions: material.instructions } : {}),
-      },
+      data: { value: "", ...parseRequirementAttributes(material) },
       valueNode: material?.value,
     })
   })
 
-  const partOfs = toArray(requirements.partOf)
-  partOfs.forEach(partOf => {
-    const position = calculateNodePosition(
-      "partOf",
-      "requirements",
-      ctx.nodes,
-      ctx.edges,
-      ctx.specId,
-      getLayoutConfig(ctx)
-    )
+  toArray<any>(section.partOf).forEach(partOf => {
+    const { entity, predefinedType, fieldRestrictions } = parseFields({
+      entity: partOf?.entity?.name,
+      predefinedType: partOf?.entity?.predefinedType,
+    })
+    const entityRestriction = fieldRestrictions?.entity
+    if (entityRestriction?.values) entityRestriction.values = entityRestriction.values.map(name => name.toUpperCase())
 
-    const nodeId = createNodeId(ctx.counters, "partOf")
-    const node: GraphNode = {
-      id: nodeId,
+    createFacetWithOptionalRestriction({
+      ctx,
+      targetHandle,
       type: "partOf",
-      position,
       data: {
-        entity: (getSimpleValue(partOf?.entity?.name) || "").toUpperCase(),
+        entity: String(entity).toUpperCase(),
+        predefinedType,
         relation: partOf?.relation || "",
-        ...(partOf?.cardinality ? { cardinality: partOf.cardinality as Cardinality } : {}),
-        ...(partOf?.instructions ? { instructions: partOf.instructions } : {}),
+        ...parseRequirementAttributes(partOf),
+        ...(fieldRestrictions && { fieldRestrictions }),
       },
-    }
-
-    ctx.nodes.push(node)
-    addEdge(ctx.edges, ctx.counters, nodeId, ctx.specId, "requirements")
-    ctx.incrementRequirements()
+    })
   })
+}
+
+/** The XML attributes that requirement facets carry, where present. */
+function parseRequirementAttributes(facet: any): Record<string, unknown> {
+  return {
+    ...(facet?.cardinality && { cardinality: facet.cardinality as Cardinality }),
+    ...(facet?.uri && { uri: facet.uri }),
+    ...(facet?.instructions && { instructions: facet.instructions }),
+  }
+}
+
+/** Fields that hold one exact text or a restriction. A restricted field has an empty plain text. */
+function parseFields<Field extends string>(fields: Record<Field, any>): Record<Field, string> & { fieldRestrictions?: FieldRestrictions } {
+  const texts: Record<string, string> = {}
+  const fieldRestrictions: FieldRestrictions = {}
+  for (const [field, node] of Object.entries(fields)) {
+    const { simpleValue, restriction } = parseValueNode(node)
+    texts[field] = restriction ? "" : simpleValue ?? ""
+    if (restriction) fieldRestrictions[field] = restriction
+  }
+  return {
+    ...texts,
+    ...(Object.keys(fieldRestrictions).length > 0 && { fieldRestrictions }),
+  } as Record<Field, string> & { fieldRestrictions?: FieldRestrictions }
+}
+
+/** The lone ".+" pattern that stands for "any classification system" on export. */
+function isAnyText(node: any): boolean {
+  const { restriction } = parseValueNode(node)
+  return restriction?.pattern === ".+" && !restriction.alternativePatterns && !restriction.additional
 }
 
 function createEntityFacet(
   entity: any,
   ctx: ApplicabilityContext | RequirementsContext,
-  targetHandle: "applicability" | "requirements",
+  targetHandle: SectionName,
 ) {
   const { simpleValue, restriction } = parseValueNode(entity?.name)
-  const isList = restriction?.restrictionType === "enumeration"
+  const isList = restriction?.restrictionType === "enumeration" && !restriction.additional
   const names = (isList ? restriction?.values ?? [] : [simpleValue ?? ""]).map(name => name.toUpperCase())
 
   createFacetWithOptionalRestriction({
@@ -388,8 +319,8 @@ function createEntityFacet(
     data: {
       name: names[0],
       ...(names.length > 1 && { alternativeNames: names.slice(1) }),
-      predefinedType: getSimpleValue(entity?.predefinedType) || "",
-      ...(entity?.instructions ? { instructions: entity.instructions } : {}),
+      ...parseFields({ predefinedType: entity?.predefinedType }),
+      ...parseRequirementAttributes(entity),
     },
     // A list lives on the entity itself; patterns and the like get a restriction node
     valueNode: restriction && !isList ? entity.name : undefined,
@@ -398,7 +329,7 @@ function createEntityFacet(
 
 interface FacetCreationInput {
   ctx: ApplicabilityContext | RequirementsContext
-  targetHandle: "applicability" | "requirements"
+  targetHandle: SectionName
   type: GraphNode["type"]
   data: Record<string, unknown>
   valueNode?: any
@@ -540,86 +471,53 @@ function parseValueNode(node: any): { simpleValue?: string; restriction?: Restri
   return {}
 }
 
+/**
+ * Read an xs:restriction. Constraints of the first type found make up the restriction,
+ * any of another type go into `additional`: all of them have to hold.
+ */
 function parseRestriction(restriction: any): RestrictionNodeData | null {
   if (!restriction) return null
 
-  // Handle enumeration restrictions (most common)
-  // Try multiple possible enumeration paths (with/without namespace prefixes)
-  const enumerationArray = toArray(restriction.enumeration
-    ?? restriction.Enumeration
-    ?? restriction['xs:enumeration']
-    ?? restriction['xs:Enumeration'])
-
-  if (enumerationArray.length > 0) {
-    const enumerations = enumerationArray.map((entry: any) => {
-      // Handle value as attribute (most common: <xs:enumeration value="VALUE" />)
-      if (entry?.value !== undefined) {
-        return String(entry.value).trim()
-      }
-      // Handle value as text content
-      return getSimpleValue(entry)?.trim()
-    }).filter((value): value is string => !!value && value !== "")
-
-    if (enumerations.length > 0) {
-      return {
-        restrictionType: "enumeration",
-        values: Array.from(new Set(enumerations)),
-      }
-    }
+  const facet = (name: string) => {
+    const capitalized = name[0].toUpperCase() + name.slice(1)
+    return toArray<any>(restriction[name] ?? restriction[capitalized] ?? restriction[`xs:${name}`] ?? restriction[`xs:${capitalized}`])
+      // The value is an attribute (<xs:enumeration value="A"/>), or in some files the text
+      .map(entry => (entry?.value !== undefined ? String(entry.value) : getSimpleValue(entry))?.trim())
+      .filter((value): value is string => !!value)
   }
+  const parts: RestrictionNodeData[] = []
 
-  // Handle pattern restrictions
-  const pattern = restriction.pattern?.value
-    ?? getSimpleValue(restriction.pattern)
-    ?? restriction['xs:pattern']?.value
-    ?? getSimpleValue(restriction['xs:pattern'])
+  const values = [...new Set(facet("enumeration"))]
+  if (values.length > 0) parts.push({ restrictionType: "enumeration", values })
 
+  const [pattern, ...alternativePatterns] = facet("pattern")
   if (pattern) {
-    return {
-      restrictionType: "pattern",
-      pattern: String(pattern).trim(),
-    }
+    parts.push({ restrictionType: "pattern", pattern, ...(alternativePatterns.length > 0 && { alternativePatterns }) })
   }
 
-  // Handle bounds restrictions
-  const minValue = restriction.minInclusive?.value
-    ?? getSimpleValue(restriction.minInclusive)
-    ?? restriction['xs:minInclusive']?.value
-    ?? getSimpleValue(restriction['xs:minInclusive'])
-
-  const maxValue = restriction.maxInclusive?.value
-    ?? getSimpleValue(restriction.maxInclusive)
-    ?? restriction['xs:maxInclusive']?.value
-    ?? getSimpleValue(restriction['xs:maxInclusive'])
-
+  const [minInclusive] = facet("minInclusive")
+  const [minExclusive] = facet("minExclusive")
+  const [maxInclusive] = facet("maxInclusive")
+  const [maxExclusive] = facet("maxExclusive")
+  const minValue = minInclusive ?? minExclusive
+  const maxValue = maxInclusive ?? maxExclusive
   if (minValue || maxValue) {
-    return {
+    parts.push({
       restrictionType: "bounds",
-      minValue: minValue ? String(minValue).trim() : undefined,
-      maxValue: maxValue ? String(maxValue).trim() : undefined,
-    }
+      minValue,
+      maxValue,
+      ...(!minInclusive && minExclusive && { minExclusive: true }),
+      ...(!maxInclusive && maxExclusive && { maxExclusive: true }),
+    })
   }
 
-  // Handle length restrictions
-  const minLength = restriction.minLength?.value
-    ?? getSimpleValue(restriction.minLength)
-    ?? restriction['xs:minLength']?.value
-    ?? getSimpleValue(restriction['xs:minLength'])
+  const [length] = facet("length")
+  const minLength = length ?? facet("minLength")[0]
+  const maxLength = length ?? facet("maxLength")[0]
+  if (minLength || maxLength) parts.push({ restrictionType: "length", minLength, maxLength })
 
-  const maxLength = restriction.maxLength?.value
-    ?? getSimpleValue(restriction.maxLength)
-    ?? restriction['xs:maxLength']?.value
-    ?? getSimpleValue(restriction['xs:maxLength'])
-
-  if (minLength || maxLength) {
-    return {
-      restrictionType: "length",
-      minLength: minLength ? String(minLength).trim() : undefined,
-      maxLength: maxLength ? String(maxLength).trim() : undefined,
-    }
-  }
-
-  return null
+  const [first, ...additional] = parts
+  return first ? { ...first, ...(additional.length > 0 && { additional }) } : null
 }
 
 function getLayoutConfig(ctx: ApplicabilityContext | RequirementsContext): LayoutConfig {
@@ -631,7 +529,7 @@ function getLayoutConfig(ctx: ApplicabilityContext | RequirementsContext): Layou
   }
 }
 
-function extractDataType(property: any, valueNode?: any): string | undefined {
+function extractDataType(property: any): string | undefined {
   const dataType = getSimpleValue(property?.dataType)
     || getSimpleValue(property?.datatype)
 

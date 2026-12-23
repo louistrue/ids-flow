@@ -16,6 +16,9 @@ export type NodeData = Record<string, unknown> & (
   | RestrictionNodeData
 )
 
+/** Restrictions on facet fields other than the value, by field name (see field-restrictions.ts). */
+type FieldRestrictionData = { fieldRestrictions?: Partial<Record<string, RestrictionNodeData>> }
+
 // Cardinality values for IDS specifications and requirements
 export type Cardinality = "required" | "optional" | "prohibited"
 
@@ -44,7 +47,7 @@ export interface SpecificationNodeData {
   requirementsDescription?: string  // Requirements section description (optional)
 }
 
-export interface EntityNodeData {
+export interface EntityNodeData extends FieldRestrictionData {
   name: string
   alternativeNames?: string[]  // Further entities the facet accepts: it matches name or any of these
   predefinedType?: string
@@ -52,7 +55,7 @@ export interface EntityNodeData {
   instructions?: string      // Instructions when used in requirements section
 }
 
-export interface PropertyNodeData {
+export interface PropertyNodeData extends FieldRestrictionData {
   propertySet: string
   baseName: string
   dataType?: string  // Optional - valid per IDS spec to omit dataType
@@ -62,14 +65,14 @@ export interface PropertyNodeData {
   instructions?: string  // Instructions attribute for requirement properties (optional)
 }
 
-export interface AttributeNodeData {
+export interface AttributeNodeData extends FieldRestrictionData {
   name: string
   value?: string
   cardinality?: Cardinality  // Cardinality for requirement facets (not used in applicability)
   instructions?: string  // Instructions attribute for requirement attributes (optional)
 }
 
-export interface ClassificationNodeData {
+export interface ClassificationNodeData extends FieldRestrictionData {
   system: string
   value?: string
   uri?: string
@@ -84,8 +87,9 @@ export interface MaterialNodeData {
   instructions?: string  // Instructions attribute for requirement materials (optional)
 }
 
-export interface PartOfNodeData {
+export interface PartOfNodeData extends FieldRestrictionData {
   entity: string
+  predefinedType?: string
   relation?: string
   cardinality?: Cardinality  // Cardinality for requirement facets (not used in applicability)
   instructions?: string  // Instructions attribute for requirement partOf (optional)
@@ -96,10 +100,14 @@ export interface RestrictionNodeData {
   base?: string  // xs:restriction base from an imported IDS, kept for re-export
   values?: string[]
   pattern?: string
+  alternativePatterns?: string[]  // Further patterns: a text matches if it matches any of them
   minValue?: string
   maxValue?: string
+  minExclusive?: boolean  // The value has to be above minValue, not equal to it
+  maxExclusive?: boolean  // The value has to be below maxValue, not equal to it
   minLength?: string
   maxLength?: string
+  additional?: RestrictionNodeData[]  // Constraints of another type that must hold as well
 }
 
 export interface GraphEdge {
