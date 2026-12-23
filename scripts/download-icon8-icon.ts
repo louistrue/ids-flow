@@ -9,26 +9,18 @@
  * https://icons8.com/icons/set/stacked-organizational-chart-highlighted-first-node
  */
 
-import { execSync } from 'child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { createWriteStream, existsSync } from 'fs'
 import { join } from 'path'
 import https from 'https'
 
 const publicDir = join(process.cwd(), 'public')
 const outputPath = join(publicDir, 'icon-source.png')
 
-// Icon8 icon IDs - try different possible IDs
-const possibleIconIds = [
-  'stacked-organizational-chart-highlighted-first-node',
-  'organizational-chart',
-  'org-chart',
-]
-
 function downloadImage(url: string, outputPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     https.get(url, (response) => {
       if (response.statusCode === 200) {
-        const fileStream = require('fs').createWriteStream(outputPath)
+        const fileStream = createWriteStream(outputPath)
         response.pipe(fileStream)
         fileStream.on('finish', () => {
           fileStream.close()

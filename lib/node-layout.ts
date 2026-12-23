@@ -255,7 +255,6 @@ export function findNonOverlappingPosition(
     nodeHeight: number = 100
 ): { x: number; y: number } {
     const padding = 30 // Increased from 20 to 30 for better spacing
-    const nodeWidth = 250
 
     console.log(`🔍 Finding non-overlapping position for:`, preferredPosition)
 

@@ -142,6 +142,8 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
           ),
           // Images
           img: ({ node, ...props }) => (
+            // Sizes of images in the docs are not known, which next/image asks for
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               className="rounded-lg shadow-md my-6 max-w-full h-auto"
               {...props}

@@ -4,11 +4,10 @@ import { useState, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Upload, FileText, CheckCircle, AlertCircle } from "lucide-react"
+import { Upload, CheckCircle } from "lucide-react"
 
 interface EnumerationImportDialogProps {
     onImport: (values: string[]) => void
