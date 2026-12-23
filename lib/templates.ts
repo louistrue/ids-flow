@@ -1,4 +1,14 @@
-import type { Node, Edge } from "@xyflow/react"
+import type { Node } from "@xyflow/react"
+
+/**
+ * A connection inside a template. `source` and `target` are node indices as
+ * strings. Without them, edge i connects node i + 1 to the spec (node 0).
+ */
+export interface TemplateEdge {
+  source?: string
+  target?: string
+  targetHandle?: "applicability" | "requirements"
+}
 
 export interface SpecTemplate {
   id: string
@@ -6,7 +16,22 @@ export interface SpecTemplate {
   description: string
   category: string
   nodes: Omit<Node, "id">[]
-  edges: Omit<Edge, "id">[] // Allow explicit source/target definitions
+  edges: TemplateEdge[]
+}
+
+/** A template edge with both ends spelled out as indices into `template.nodes`. */
+export interface ResolvedTemplateEdge {
+  source: number
+  target: number
+  targetHandle?: "applicability" | "requirements"
+}
+
+export function resolveTemplateEdges(template: SpecTemplate): ResolvedTemplateEdge[] {
+  return template.edges.map((edge, index) => ({
+    source: edge.source !== undefined ? Number(edge.source) : index + 1,
+    target: edge.target !== undefined ? Number(edge.target) : 0,
+    targetHandle: edge.targetHandle,
+  }))
 }
 
 export const SPEC_TEMPLATES: SpecTemplate[] = [

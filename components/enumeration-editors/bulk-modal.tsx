@@ -22,7 +22,7 @@ export function BulkEditorModal({ values, onChange, onImport, open, onOpenChange
     const [textValue, setTextValue] = useState("")
     const [initialValues, setInitialValues] = useState<string[]>([])
     const [showImportDialog, setShowImportDialog] = useState(false)
-    const debounceRef = useRef<NodeJS.Timeout>()
+    const debounceRef = useRef<NodeJS.Timeout | undefined>(undefined)
 
     // Initialize textValue only when modal opens, and store initial values
     useEffect(() => {
@@ -80,8 +80,8 @@ export function BulkEditorModal({ values, onChange, onImport, open, onOpenChange
     // Get duplicate values for display
     const duplicateValues = useMemo(() => {
         const lines = textValue.split("\n").map(line => line.trim()).filter(Boolean)
-        const seen = new Set()
-        const duplicates = new Set()
+        const seen = new Set<string>()
+        const duplicates = new Set<string>()
 
         lines.forEach(line => {
             if (seen.has(line)) {

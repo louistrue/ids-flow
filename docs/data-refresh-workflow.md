@@ -30,7 +30,7 @@ The application uses comprehensive IFC schema data including:
 
 ### 1. Full Schema Generation
 ```bash
-npm run generate-schema
+pnpm generate-schema
 ```
 
 This command runs:
@@ -134,7 +134,7 @@ To add new property sets:
 
 1. Edit `scripts/psd/generate-comprehensive-property-sets.py`
 2. Add new property set definition to `generate_all_property_sets()`
-3. Run `npm run generate-schema`
+3. Run `pnpm generate-schema`
 4. Test in browser
 
 Example property set definition:

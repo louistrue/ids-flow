@@ -820,15 +820,16 @@ function PropertyFields({ node, onChange, ifcVersion, nodes, edges, onConvertVal
   // is async but subsequent selections of the same entity context resolve
   // synchronously — keeping selection snappy.
   useEffect(() => {
+    const entityName = entityContext.entityName
     let cancelled = false
     const run = async () => {
       try {
         const dataTypesPromise = cachedLoad(`simpleTypes:${ifcVersion}`, () =>
           getAllSimpleTypes(ifcVersion),
         )
-        const psetsPromise = entityContext.entityName
-          ? cachedLoad(`psetsFor:${ifcVersion}:${entityContext.entityName}`, () =>
-              getPropertySetsForEntityAsync(entityContext.entityName, ifcVersion),
+        const psetsPromise = entityName
+          ? cachedLoad(`psetsFor:${ifcVersion}:${entityName}`, () =>
+              getPropertySetsForEntityAsync(entityName, ifcVersion),
             )
           : cachedLoad(`allPsets:${ifcVersion}`, () => getAllPropertySets(ifcVersion))
         // Warm the property data type cache once per ifcVersion (any property name).

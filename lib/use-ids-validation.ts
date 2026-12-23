@@ -35,7 +35,7 @@ export function useIdsValidation(
         lastValidated: null,
     })
 
-    const debounceRef = useRef<NodeJS.Timeout>()
+    const debounceRef = useRef<NodeJS.Timeout | undefined>(undefined)
     const validationService = IdsValidationService.getInstance()
 
     // Generation counter to prevent stale async validation results from

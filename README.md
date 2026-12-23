@@ -21,15 +21,27 @@ A visual editor for creating Information Delivery Specifications (IDS) files wit
 
 2. **Install dependencies**
    ```bash
-   npm install
+   corepack enable   # once, provides the pinned pnpm
+   pnpm install
    ```
 
 3. **Run the development server**
    ```bash
-   npm run dev
+   pnpm dev
    ```
 
    Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+## Checks
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The IFC schema files under `lib/generated` and `public/generated` are committed.
+Run `pnpm generate-schema` to refresh them (see `docs/data-refresh-workflow.md`).
 
 ## IDS Validation
 

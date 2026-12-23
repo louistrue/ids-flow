@@ -1,10 +1,11 @@
 "use client"
 
-import { Handle, type NodeProps } from "@xyflow/react"
+import { Handle } from "@xyflow/react"
 import { Card } from "@/components/ui/card"
 import { Box } from "lucide-react"
 import { getFacet } from "@/lib/facet-colors"
-import type { Cardinality } from "@/lib/graph-types"
+import type { Cardinality, EntityNodeData } from "@/lib/graph-types"
+import type { FacetNodeProps } from "./facet-node-props"
 import { getFacetSourcePosition } from "./use-source-handle-position"
 
 // Helper function to get cardinality badge styling
@@ -21,10 +22,10 @@ function getCardinalityBadge(cardinality?: Cardinality) {
   return { label: "R", title: "Required", color: "bg-emerald-500 text-white" }
 }
 
-export function EntityNode({ data, selected }: NodeProps) {
+export function EntityNode({ data, selected }: FacetNodeProps<EntityNodeData>) {
   const facet = getFacet("entity")
   const showCardinality = data.isInRequirements === true
-  const badge = showCardinality ? getCardinalityBadge(data.cardinality as Cardinality) : null
+  const badge = showCardinality ? getCardinalityBadge(data.cardinality) : null
 
   return (
     <Card
@@ -47,7 +48,7 @@ export function EntityNode({ data, selected }: NodeProps) {
           )}
         </div>
       </div>
-      <Handle type="source" position={getFacetSourcePosition(data as any)} className={facet.handle} />
+      <Handle type="source" position={getFacetSourcePosition(data)} className={facet.handle} />
     </Card>
   )
 }

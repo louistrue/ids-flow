@@ -15,7 +15,7 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import Link from "next/link"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "./ui/dropdown-menu"
 import type { IFCVersion } from "@/lib/ifc-schema"
-import type { SpecTemplate } from "@/lib/templates"
+import { resolveTemplateEdges, type SpecTemplate } from "@/lib/templates"
 import { GraphCanvas } from "./graph-canvas"
 import type { GraphNode, GraphEdge, NodeData, IdsMetadata } from "@/lib/graph-types"
 import { initialNodes, initialEdges } from "@/lib/initial-data"
@@ -205,6 +205,7 @@ export function SpecificationEditor() {
 
   const applyTemplate = useCallback((template: SpecTemplate) => {
     const timestamp = Date.now()
+    const templateEdges = resolveTemplateEdges(template)
 
     // Find a clear area for the new template (stack vertically)
     const offset = findTemplateOffset(nodes, { x: 600, y: 150 })
@@ -237,18 +238,8 @@ export function SpecificationEditor() {
           // Create new node
           // Determine if this node is on the applicability or requirements side
           let targetHandle: 'applicability' | 'requirements' = 'requirements'
-          const nodeIdx = index.toString()
-          const explicitEdge = template.edges.find(e => e.source === nodeIdx)
-          if (explicitEdge) {
-            // Explicit edge: use targetHandle if it points to spec, otherwise it's a requirements-area node
-            if (explicitEdge.target === '0' && explicitEdge.targetHandle) {
-              targetHandle = explicitEdge.targetHandle as 'applicability' | 'requirements'
-            }
-          } else {
-            // Index-based edge: edge[i] corresponds to node[i+1]
-            const edge = template.edges[index - 1]
-            targetHandle = (edge?.targetHandle as 'applicability' | 'requirements') || 'requirements'
-          }
+          const specEdge = templateEdges.find(e => e.source === index && e.target === 0)
+          if (specEdge?.targetHandle) targetHandle = specEdge.targetHandle
 
           console.log(`🔧 Creating new ${node.type} node (${targetHandle})`)
 
@@ -285,26 +276,9 @@ export function SpecificationEditor() {
     })
 
     // Create edges using the actual node IDs
-    const newEdges: GraphEdge[] = template.edges.map((edge, index) => {
-      let sourceId: string | undefined
-      let targetId: string | undefined
-
-      // Check if edge has explicit source/target definitions (node indices as strings)
-      if (edge.source && edge.target) {
-        sourceId = nodeIdMap.get(edge.source)
-        targetId = nodeIdMap.get(edge.target)
-
-        console.log(`🔗 Using explicit edge: ${edge.source} -> ${edge.target} (${sourceId} -> ${targetId})`)
-      } else {
-        // Fall back to index-based mapping for backward compatibility
-        const sourceIndex = index < template.nodes.length - 1 ? index + 1 : index
-        const targetIndex = 0
-
-        sourceId = nodeIdMap.get(sourceIndex.toString())
-        targetId = nodeIdMap.get(targetIndex.toString())
-
-        console.log(`🔗 Using index-based edge: ${sourceIndex} -> ${targetIndex}`)
-      }
+    const newEdges: GraphEdge[] = templateEdges.map((edge, index) => {
+      const sourceId = nodeIdMap.get(edge.source.toString())
+      const targetId = nodeIdMap.get(edge.target.toString())
 
       if (!sourceId || !targetId) {
         console.warn('Missing node ID for edge:', { edge, sourceId, targetId })
