@@ -1386,6 +1386,7 @@ function ClassificationFields({ node, onChange, ifcVersion, nodes, edges, onConv
           Find in bSDD
         </Button>
         <BsddLookupDialog
+          key={node.id}
           open={lookupOpen}
           onOpenChange={setLookupOpen}
           system={data.system || ""}
