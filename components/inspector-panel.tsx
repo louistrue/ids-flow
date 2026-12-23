@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
 import { CollapsibleSection } from "@/components/ui/collapsible-section"
+import { BsddLookupDialog } from "@/components/bsdd-lookup-dialog"
 import {
   getPredefinedTypesForEntityAsync,
   getPropertiesForPropertySet,
@@ -41,7 +42,7 @@ import {
 import type { ValidationState } from "@/lib/use-ids-validation"
 import type { ValidationIssue } from "@/lib/ids-client-validation"
 import { cn } from "@/lib/utils"
-import { CheckCircle2, XCircle, AlertCircle, Loader2, RefreshCw, MousePointerClick, Info, Zap, PlusCircle, Link2, Eye, ExternalLink, BookOpen, Filter, Locate } from "lucide-react"
+import { CheckCircle2, XCircle, AlertCircle, Loader2, RefreshCw, MousePointerClick, Info, Zap, PlusCircle, Link2, Eye, ExternalLink, BookOpen, Filter, Locate, Search } from "lucide-react"
 
 // Active field-highlight request from a clicked validation error. `field` is the
 // data field to flash/scroll to; `nonce` lets a repeat click re-trigger it.
@@ -1371,6 +1372,8 @@ function AttributeFields({ node, onChange, ifcVersion, nodes, edges, onConvertVa
 function ClassificationFields({ node, onChange, ifcVersion, nodes, edges, onConvertValueToRestriction }: { node: Node<any>; onChange: (field: string, value: any) => void; ifcVersion: IFCVersion; nodes: GraphNode[]; edges: GraphEdge[]; onConvertValueToRestriction?: (facetNodeId: string, fieldName: string, values: string[]) => void }) {
   const data = node.data as any // Type assertion for now
   const inRequirements = isInRequirementsSection(node.id, edges)
+  const [lookupOpen, setLookupOpen] = useState(false)
+  const restricted = edges.some((e) => e.source === node.id && nodes.some((n) => n.id === e.target && n.type === "restriction"))
 
   return (
     <>
@@ -1403,6 +1406,29 @@ function ClassificationFields({ node, onChange, ifcVersion, nodes, edges, onConv
           onChange={(e) => onChange("value", e.target.value)}
           placeholder="Any code, or e.g. Pr_20_70_05_05 / [Pr_20_70_05_05, Pr_20_70_05_06]"
           className="bg-input border-border text-foreground font-mono"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setLookupOpen(true)}
+          disabled={restricted}
+          title={restricted ? "The attached restriction decides the code" : undefined}
+        >
+          <Search className="h-4 w-4 mr-1" />
+          Find in bSDD
+        </Button>
+        <BsddLookupDialog
+          key={node.id}
+          open={lookupOpen}
+          onOpenChange={setLookupOpen}
+          system={data.system || ""}
+          onSelect={(found) => {
+            if (data.fieldRestrictions) onChange("fieldRestrictions", undefined)
+            onChange("system", found.dictionaryName)
+            onChange("value", found.code)
+            onChange("uri", found.uri)
+          }}
         />
         <p className="text-[11px] text-muted-foreground">
           Leave empty to match any code under this system. Multiple acceptable codes? Use <code className="font-mono">[a, b, c]</code>.

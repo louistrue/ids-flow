@@ -27,6 +27,12 @@ Require elements to have a classification:
 2. Specify the required classification system
 3. Optionally require a specific code or code pattern
 
+### Finding a Code
+
+Click **Find in bSDD** under the code to search the [buildingSMART Data Dictionary](https://search.bsdd.buildingsmart.org/) by name or code, in one dictionary or in all of them. Picking a class fills in the system, the code and the URI.
+
+The system is the dictionary's name, for example `Uniclass 2015`. Check that your models use the same name, because IDS compares it exactly.
+
 ## Major Classification Systems
 
 ### Uniclass 2015 (UK)
