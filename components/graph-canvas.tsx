@@ -5,7 +5,7 @@ import { ReactFlow, Background, BackgroundVariant, Controls, MiniMap, useNodesSt
 import { Map as MapIcon } from "lucide-react"
 import type { GraphNode, GraphEdge } from "@/lib/graph-types"
 import type { ArrangeMode } from "@/lib/node-layout"
-import { formatEntityNames, getEntityContext, isInRequirementsSection } from "@/lib/graph-utils"
+import { prepareCanvasNodes } from "@/lib/graph-utils"
 import { SpecificationNode } from "./nodes/specification-node"
 import { EntityNode } from "./nodes/entity-node"
 import { PropertyNode } from "./nodes/property-node"
@@ -122,34 +122,9 @@ export function GraphCanvas({ nodes, edges, selectedNode, onNodeSelect, onNodeMo
   }, [onAddNode, reactFlowInstance])
 
   // Memoize nodes without focus state to avoid recalculation during selection changes
-  const baseNodes: Node[] = useMemo(() =>
-    nodes.map(node => {
-      const entityContext = getEntityContext(node.id, nodes, edges)
-      const inRequirements = isInRequirementsSection(node.id, edges)
-      // A value-bearing facet with an attached restriction is not a wildcard
-      // (the restriction node still constrains the value at XML emission),
-      // so node components use this to suppress the "Any …" hint.
-      const hasRestriction = edges.some(edge => {
-        if (edge.source !== node.id) return false
-        const target = nodes.find(n => n.id === edge.target)
-        return target?.type === 'restriction'
-      })
-      return {
-        id: node.id,
-        type: node.type,
-        position: node.position,
-        data: {
-          ...node.data,
-          entityContext: formatEntityNames(entityContext.entityNames),
-          isInRequirements: inRequirements,
-          hasRestriction,
-          // Spec node consumes this to decide which side of the card its
-          // applicability/requirements ports attach to. Sending it on every
-          // node is harmless — non-spec nodes simply ignore the field.
-          arrangeMode,
-        },
-      }
-    }), [nodes, edges, arrangeMode]
+  const baseNodes: Node[] = useMemo(
+    () => prepareCanvasNodes(nodes, edges, arrangeMode),
+    [nodes, edges, arrangeMode]
   )
 
   // Add focus state to nodes separately
