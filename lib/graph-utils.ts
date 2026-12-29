@@ -1,14 +1,26 @@
 import type { GraphNode, GraphEdge } from "./graph-types"
-import { getSectionFacets, mergeEntityFacets } from "./spec-facets"
+import type { ArrangeMode } from "./node-layout"
+import { createFacetIndex, getSectionFacets, mergeEntityFacets, type SectionFacet, type SpecSection } from "./spec-facets"
+
+type FirstEdge = (id: string) => GraphEdge | undefined
+type SectionLookup = (specId: string, section: SpecSection) => SectionFacet[]
 
 /**
  * Find the specification a facet feeds, directly or through a restriction.
  */
 export function getConnectedSpec(facetNodeId: string, nodes: GraphNode[], edges: GraphEdge[]): string | null {
-  const next = edges.find(e => e.source === facetNodeId)?.target
+  return connectedSpec(
+    facetNodeId,
+    id => edges.find(edge => edge.source === id),
+    id => nodes.find(node => node.id === id)?.type === "restriction",
+  )
+}
+
+function connectedSpec(facetNodeId: string, firstEdge: FirstEdge, isRestriction: (id: string) => boolean) {
+  const next = firstEdge(facetNodeId)?.target
   if (!next) return null
-  if (nodes.find(n => n.id === next)?.type !== "restriction") return next
-  return edges.find(e => e.source === next)?.target ?? null
+  if (!isRestriction(next)) return next
+  return firstEdge(next)?.target ?? null
 }
 
 /**
@@ -21,14 +33,19 @@ export function getEntityContext(
   edges: GraphEdge[]
 ): { entityNames: string[]; specNodeId: string | null } {
   const specNodeId = getConnectedSpec(facetNodeId, nodes, edges)
-  if (!specNodeId) return { entityNames: [], specNodeId }
+  const entityNames = contextNames(facetNodeId, specNodeId, (id, section) => getSectionFacets(nodes, edges, id, section))
+  return { entityNames, specNodeId }
+}
+
+function contextNames(facetNodeId: string, specNodeId: string | null, sectionFacets: SectionLookup): string[] {
+  if (!specNodeId) return []
 
   for (const section of ["applicability", "requirements"] as const) {
-    const others = getSectionFacets(nodes, edges, specNodeId, section).filter(f => f.facet.id !== facetNodeId)
+    const others = sectionFacets(specNodeId, section).filter(f => f.facet.id !== facetNodeId)
     const entityNames = [...new Set(mergeEntityFacets(others).flatMap(entity => entity.names))]
-    if (entityNames.length > 0) return { entityNames, specNodeId }
+    if (entityNames.length > 0) return entityNames
   }
-  return { entityNames: [], specNodeId }
+  return []
 }
 
 /** "IFCWALL", or "IFCWALL +2" for a list. */
@@ -40,20 +57,48 @@ export function formatEntityNames(names: string[]): string {
  * Check if a node is connected to a specification's requirements section
  */
 export function isInRequirementsSection(nodeId: string, edges: GraphEdge[]): boolean {
-  // Check if this node (or a restriction node it's connected to) targets a spec's requirements handle
-  const directEdge = edges.find(e => e.source === nodeId)
-  if (directEdge?.targetHandle === 'requirements') {
-    return true
-  }
+  return targetsRequirements(nodeId, id => edges.find(edge => edge.source === id))
+}
 
-  // Check if connected through a restriction node
-  const restrictionEdge = edges.find(e => e.source === nodeId)
-  if (restrictionEdge) {
-    const restrictionTargetEdge = edges.find(e => e.source === restrictionEdge.target)
-    if (restrictionTargetEdge?.targetHandle === 'requirements') {
-      return true
+function targetsRequirements(nodeId: string, firstEdge: FirstEdge): boolean {
+  const direct = firstEdge(nodeId)
+  if (!direct) return false
+  // This check follows handles even if the intermediate node is missing or isn't a restriction.
+  return direct.targetHandle === "requirements" || firstEdge(direct.target)?.targetHandle === "requirements"
+}
+
+/** Prepare the canvas data once per graph or arrangement change, before focus and validation overlays. */
+export function prepareCanvasNodes(nodes: GraphNode[], edges: GraphEdge[], arrangeMode: ArrangeMode) {
+  const { byId, outgoing, getSectionFacets } = createFacetIndex(nodes, edges)
+  const firstEdge = (id: string) => outgoing.get(id)?.[0]
+
+  // Section resolution uses the last node per ID. Target checks historically use
+  // Array.find, so keep a separate first match only when IDs collide.
+  let firstById = byId
+  if (byId.size !== nodes.length) {
+    firstById = new Map()
+    for (const node of nodes) {
+      if (!firstById.has(node.id)) firstById.set(node.id, node)
     }
   }
+  const isRestriction = (id: string) => firstById.get(id)?.type === "restriction"
 
-  return false
+  return nodes.map(node => {
+    const specId = connectedSpec(node.id, firstEdge, isRestriction)
+    const names = contextNames(node.id, specId, getSectionFacets)
+    // Any attached restriction suppresses the wildcard hint, even on a later edge.
+    const hasRestriction = outgoing.get(node.id)?.some(edge => isRestriction(edge.target)) ?? false
+    return {
+      id: node.id,
+      type: node.type,
+      position: node.position,
+      data: {
+        ...node.data,
+        entityContext: formatEntityNames(names),
+        isInRequirements: targetsRequirements(node.id, firstEdge),
+        hasRestriction,
+        arrangeMode,
+      },
+    }
+  })
 }
