@@ -85,3 +85,32 @@ test("a property value needs a data type (#66)", async () => {
   const list = node("r", "restriction", { restrictionType: "enumeration", values: ["x"] })
   assert.deepEqual(await issues([spec, node("p", "property", untyped), list], [edge("p", "r"), edge("r", "spec", "requirements")]), ["error p dataType"])
 })
+
+test("property and entity checks recognize any restriction target and recheck edited edges", async () => {
+  const nodes = [
+    spec, node("e", "entity", {}), node("p", "property", { propertySet: "Custom_Set", baseName: "Custom" }),
+    node("r", "restriction", { restrictionType: "pattern", pattern: ".+" }), node("r", "material", {}),
+  ]
+  const edges = [edge("p", "missing"), edge("e", "missing"), edge("p", "r"), edge("e", "r")]
+  assert.deepEqual(await issues(nodes, edges), ["error p dataType"])
+  edges.splice(2)
+  assert.deepEqual(await issues(nodes, edges), ["error e name"])
+})
+
+test("optional Part Of errors follow node order and precede specification issues", async () => {
+  const optional = (id: string) => node(id, "partOf", { cardinality: "optional", entity: "IFCSPACE" })
+  const nodes = [
+    spec, node("other", "spec", { name: "Other" }), optional("a"), optional("b"), optional("c"),
+    node("r", "restriction", { restrictionType: "pattern", pattern: ".+" }),
+    wall, node("floor", "entity", { name: "IFCSLAB", predefinedType: "FLOOR" }),
+  ]
+  const edges = [
+    edge("b", "spec", "requirements"), edge("b", "other", "requirements"),
+    edge("c", "spec", "applicability"), edge("c", "missing", "requirements"),
+    edge("a", "r"), edge("r", "other", "requirements"),
+    edge("wall", "spec", "requirements"), edge("floor", "spec", "requirements"),
+  ]
+  assert.deepEqual(await issues(nodes, edges), ["error a", "error b", "warning spec"])
+  edges[5].targetHandle = "applicability"
+  assert.deepEqual(await issues(nodes, edges), ["error b", "warning spec"])
+})

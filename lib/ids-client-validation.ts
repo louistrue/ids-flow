@@ -1,6 +1,6 @@
 import type { EntityNodeData, GraphNode, GraphEdge } from './graph-types'
 import { getEmptyFieldRestrictions, getFieldRestriction } from './field-restrictions'
-import { getEntityNames, getSectionFacets, mergeEntityFacets } from './spec-facets'
+import { createFacetIndex, getEntityNames, mergeEntityFacets } from './spec-facets'
 import { ENTITY_CONFLICT_HINT } from './ids-xml-converter'
 import { validateDataType, isPropertyDataTypeValid, getAllSimpleTypes, ensurePropertyDataTypeCache, type IFCVersion } from './ifc-schema'
 
@@ -68,6 +68,11 @@ export async function validateGraphClientSide(
         getAllSimpleTypes(ifcVersion),
     ])
 
+    const { getSectionFacets, outgoing } = createFacetIndex(nodes, edges)
+    // A restriction counts even if another node has the same ID.
+    const restrictionIds = new Set(nodes.filter(node => node.type === 'restriction').map(node => node.id))
+    const hasRestriction = (id: string) => outgoing.get(id)?.some(edge => restrictionIds.has(edge.target))
+
     // Validate each property node
     const propertyNodes = nodes.filter(node => node.type === 'property')
     for (const node of propertyNodes) {
@@ -90,10 +95,7 @@ export async function validateGraphClientSide(
 
         // The IDS manual requires a data type as soon as the value is constrained:
         // checkers need it to compare the value. The XSD alone does not enforce this.
-        const hasRestriction = edges.some(edge =>
-            edge.source === node.id && nodes.some(n => n.id === edge.target && n.type === 'restriction')
-        )
-        if (!data.dataType && (data.value || hasRestriction)) {
+        if (!data.dataType && (data.value || hasRestriction(node.id))) {
             issues.push({
                 severity: 'error',
                 category: 'ids-schema',
@@ -152,10 +154,7 @@ export async function validateGraphClientSide(
     const entityNodes = nodes.filter(node => node.type === 'entity')
     for (const node of entityNodes) {
         const data = node.data as Partial<EntityNodeData>
-        const restricted = edges.some(edge =>
-            edge.source === node.id && nodes.some(n => n.id === edge.target && n.type === 'restriction')
-        )
-        if (!restricted && getEntityNames(data).length === 0) {
+        if (!hasRestriction(node.id) && getEntityNames(data).length === 0) {
             issues.push({
                 severity: 'error',
                 category: 'ids-schema',
@@ -167,8 +166,34 @@ export async function validateGraphClientSide(
         }
     }
 
-    const isRequired = (nodeId: string) => specNodes.some(spec =>
-        getSectionFacets(nodes, edges, spec.id, 'requirements').some(({ facet }) => facet.id === nodeId))
+    // Applicability needs no entity, and an empty one matches every element.
+    // Several entities are fine as long as they fit into one entity facet.
+    // Collect requirement membership here, but report spec issues after node issues.
+    const requiredIds = new Set<string>()
+    const specIssues: ValidationIssue[] = []
+    for (const specNode of specNodes) {
+        const name = (specNode.data as any).name || 'unnamed'
+        if (mergeEntityFacets(getSectionFacets(specNode.id, 'applicability')).length > 1) {
+            specIssues.push({
+                severity: 'error',
+                category: 'ids-schema',
+                message: `Specification "${name}" combines entities in its applicability that do not fit into one IDS entity facet. ${ENTITY_CONFLICT_HINT}`,
+                nodeId: specNode.id,
+                nodeType: 'spec',
+            })
+        }
+        const requirements = getSectionFacets(specNode.id, 'requirements')
+        for (const { facet } of requirements) requiredIds.add(facet.id)
+        if (mergeEntityFacets(requirements).length > 1) {
+            specIssues.push({
+                severity: 'warning',
+                category: 'recommendation',
+                message: `Specification "${name}" requires elements to match several entity facets at once, which usually no element can. ${ENTITY_CONFLICT_HINT}`,
+                nodeId: specNode.id,
+                nodeType: 'spec',
+            })
+        }
+    }
 
     // A restriction with nothing in it is valid XML but allows any text.
     for (const node of nodes) {
@@ -182,7 +207,7 @@ export async function validateGraphClientSide(
                 field,
             })
         }
-        if (node.type === 'partOf' && (node.data as any).cardinality === 'optional' && isRequired(node.id)) {
+        if (node.type === 'partOf' && (node.data as any).cardinality === 'optional' && requiredIds.has(node.id)) {
             issues.push({
                 severity: 'error',
                 category: 'ids-schema',
@@ -197,30 +222,7 @@ export async function validateGraphClientSide(
     // "match any classification (any system)" and is emitted as an XSD-valid
     // pattern restriction `.+` by the XML converter. No warning needed.
 
-    // Applicability needs no entity, and an empty one matches every element.
-    // Several entities are fine as long as they fit into one entity facet.
-    for (const specNode of specNodes) {
-        const name = (specNode.data as any).name || 'unnamed'
-        if (mergeEntityFacets(getSectionFacets(nodes, edges, specNode.id, 'applicability')).length > 1) {
-            issues.push({
-                severity: 'error',
-                category: 'ids-schema',
-                message: `Specification "${name}" combines entities in its applicability that do not fit into one IDS entity facet. ${ENTITY_CONFLICT_HINT}`,
-                nodeId: specNode.id,
-                nodeType: 'spec',
-            })
-        }
-        if (mergeEntityFacets(getSectionFacets(nodes, edges, specNode.id, 'requirements')).length > 1) {
-            issues.push({
-                severity: 'warning',
-                category: 'recommendation',
-                message: `Specification "${name}" requires elements to match several entity facets at once, which usually no element can. ${ENTITY_CONFLICT_HINT}`,
-                nodeId: specNode.id,
-                nodeType: 'spec',
-            })
-        }
-    }
-
+    for (const issue of specIssues) issues.push(issue)
     const hasErrors = issues.some(issue => issue.severity === 'error')
 
     return {
