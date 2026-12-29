@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode, IdsMetadata, NodeData } from "./graph-types"
 import { DEFAULT_LAYOUT_CONFIG } from "./node-layout"
-import { getEntityNames, getSectionFacets, type SpecSection } from "./spec-facets"
+import { createFacetIndex, getEntityNames, type SpecSection } from "./spec-facets"
 
 /** Part of a canvas: some nodes and the connections between them. */
 export interface GraphPart {
@@ -148,12 +148,20 @@ export function canonical(value: unknown): string {
 
 /** What a specification says, whatever the ids and positions of its nodes are. */
 export function specificationContent(nodes: GraphNode[], edges: GraphEdge[], spec: GraphNode): string {
-  const sections = SECTIONS.map(section =>
-    getSectionFacets(nodes, edges, spec.id, section)
-      .map(({ facet, restriction }) => canonical([facet.type, facet.data, restriction?.data]))
-      .sort(),
-  )
-  return canonical([spec.data, sections])
+  return createSpecificationContentReader(nodes, edges)(spec)
+}
+
+/** Share one facet index across all specifications in a graph snapshot. */
+export function createSpecificationContentReader(nodes: GraphNode[], edges: GraphEdge[]) {
+  const { getSectionFacets } = createFacetIndex(nodes, edges)
+  return (spec: GraphNode): string => {
+    const sections = SECTIONS.map(section =>
+      getSectionFacets(spec.id, section)
+        .map(({ facet, restriction }) => canonical([facet.type, facet.data, restriction?.data]))
+        .sort(),
+    )
+    return canonical([spec.data, sections])
+  }
 }
 
 /** Everything a canvas file holds. */
