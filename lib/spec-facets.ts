@@ -9,6 +9,32 @@ export interface SectionFacet {
   restriction?: GraphNode
 }
 
+function addEdge(map: Map<string, GraphEdge[]>, id: string, edge: GraphEdge) {
+  const group = map.get(id)
+  if (group) group.push(edge)
+  else map.set(id, [edge])
+}
+
+/** Build once per operation. Rebuild after edits, even when the arrays are reused. */
+export function createFacetIndex(nodes: GraphNode[], edges: GraphEdge[]) {
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const incoming = new Map<string, GraphEdge[]>()
+  const outgoing = new Map<string, GraphEdge[]>()
+  for (const edge of edges) {
+    addEdge(incoming, edge.target, edge)
+    addEdge(outgoing, edge.source, edge)
+  }
+
+  const incomingFor = (id: string) => incoming.get(id) ?? []
+  const outgoingFor = (id: string) => outgoing.get(id) ?? []
+  return {
+    byId,
+    outgoing,
+    getSectionFacets: (specId: string, section: SpecSection) =>
+      resolveSectionFacets(byId, incomingFor, outgoingFor, specId, section),
+  }
+}
+
 /**
  * The facets wired into one section of a specification, either directly
  * (facet -> spec) or through a restriction (facet -> restriction -> spec).
@@ -21,21 +47,39 @@ export function getSectionFacets(
   specId: string,
   section: SpecSection,
 ): SectionFacet[] {
-  const byId = new Map(nodes.map(node => [node.id, node]))
+  // A single lookup needn't build adjacency maps for the entire graph.
+  return resolveSectionFacets(
+    new Map(nodes.map(node => [node.id, node])),
+    id => edges.filter(edge => edge.target === id),
+    id => edges.filter(edge => edge.source === id),
+    specId,
+    section,
+  )
+}
+
+type EdgesFor = (id: string) => GraphEdge[]
+
+function resolveSectionFacets(
+  byId: Map<string, GraphNode>,
+  incomingFor: EdgesFor,
+  outgoingFor: EdgesFor,
+  specId: string,
+  section: SpecSection,
+): SectionFacet[] {
   const found = new Map<string, SectionFacet>()
 
-  for (const edge of edges) {
-    if (edge.target !== specId || edge.targetHandle !== section) continue
+  for (const edge of incomingFor(specId)) {
+    if (edge.targetHandle !== section) continue
     const source = byId.get(edge.source)
     if (!source) continue
 
     if (source.type === "restriction") {
-      for (const incoming of edges) {
-        const facet = incoming.target === source.id ? byId.get(incoming.source) : undefined
+      for (const incoming of incomingFor(source.id)) {
+        const facet = byId.get(incoming.source)
         if (facet && !found.get(facet.id)?.restriction) found.set(facet.id, { facet, restriction: source })
       }
     } else if (!found.has(source.id)) {
-      found.set(source.id, { facet: source, restriction: danglingRestriction(source.id, byId, edges) })
+      found.set(source.id, { facet: source, restriction: danglingRestriction(source.id, byId, outgoingFor) })
     }
   }
 
@@ -43,11 +87,10 @@ export function getSectionFacets(
 }
 
 /** A restriction attached to the facet but not wired on to any specification. */
-function danglingRestriction(facetId: string, byId: Map<string, GraphNode>, edges: GraphEdge[]): GraphNode | undefined {
-  for (const edge of edges) {
-    if (edge.source !== facetId) continue
+function danglingRestriction(facetId: string, byId: Map<string, GraphNode>, outgoingFor: EdgesFor): GraphNode | undefined {
+  for (const edge of outgoingFor(facetId)) {
     const target = byId.get(edge.target)
-    if (target?.type === "restriction" && !edges.some(e => e.source === target.id)) return target
+    if (target?.type === "restriction" && outgoingFor(target.id).length === 0) return target
   }
   return undefined
 }
