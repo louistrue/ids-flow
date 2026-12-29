@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser"
 import type { GraphNode, GraphEdge, RestrictionNodeData, Cardinality, IdsMetadata } from "./graph-types"
 import type { FieldRestrictions } from "./field-restrictions"
-import { DEFAULT_LAYOUT_CONFIG, calculateNodePosition, type LayoutConfig } from "./node-layout"
+import { DEFAULT_LAYOUT_CONFIG, findNonOverlappingPosition } from "./node-layout"
 
 export interface ParsedIdsGraph {
   nodes: GraphNode[]
@@ -126,40 +126,27 @@ export function convertIdsXmlToGraph(xml: string): ParsedIdsGraph {
 
     nodes.push(specNode)
 
-    const sectionBaseY = DEFAULT_LAYOUT_CONFIG.baseY + specOffsetY
-    let applicabilityCount = 0
-    let requirementsCount = 0
+    const ctx: SectionContext = {
+      specId,
+      nodes,
+      edges,
+      counters,
+      baseY: DEFAULT_LAYOUT_CONFIG.baseY + specOffsetY,
+      specPosition: specNode.position,
+      firstFacetIndex: nodes.length,
+    }
 
     const applicability = spec.applicability || spec.Applicability || {}
     specNode.data.applicabilityCardinality = cardinalityFromOccurs(
       applicability.minOccurs ?? applicability.minoccurs,
       applicability.maxOccurs ?? applicability.maxoccurs,
     )
-    parseApplicability(applicability, {
-      specId,
-      nodes,
-      edges,
-      counters,
-      baseY: sectionBaseY,
-      specPosition: specNode.position,
-      applicabilityCountRef: () => applicabilityCount,
-      incrementApplicability: () => { applicabilityCount += 1 },
-    })
+    parseFacets(applicability, ctx, "applicability")
 
     const requirements = spec.requirements || spec.Requirements
     if (requirements) {
       if (requirements.description) specNode.data.requirementsDescription = requirements.description
-      parseRequirements(requirements, {
-        specId,
-        nodes,
-        edges,
-        counters,
-        baseY: sectionBaseY,
-        specPosition: specNode.position,
-        applicabilityCountRef: () => applicabilityCount,
-        requirementsCountRef: () => requirementsCount,
-        incrementRequirements: () => { requirementsCount += 1 },
-      })
+      parseFacets(requirements, ctx, "requirements")
     }
   })
 
@@ -178,29 +165,12 @@ interface SectionContext {
   counters: IdCounters
   baseY: number
   specPosition: { x: number; y: number }
-  applicabilityCountRef: () => number
-}
-
-interface ApplicabilityContext extends SectionContext {
-  incrementApplicability: () => void
-}
-
-interface RequirementsContext extends SectionContext {
-  requirementsCountRef: () => number
-  incrementRequirements: () => void
+  firstFacetIndex: number
 }
 
 type SectionName = "applicability" | "requirements"
 
-function parseApplicability(applicability: any, ctx: ApplicabilityContext) {
-  parseFacets(applicability, ctx, "applicability")
-}
-
-function parseRequirements(requirements: any, ctx: RequirementsContext) {
-  parseFacets(requirements, ctx, "requirements")
-}
-
-function parseFacets(section: any, ctx: ApplicabilityContext | RequirementsContext, targetHandle: SectionName) {
+function parseFacets(section: any, ctx: SectionContext, targetHandle: SectionName) {
   toArray(section.entity).forEach(entity => createEntityFacet(entity, ctx, targetHandle))
 
   toArray<any>(section.property).forEach(property => {
@@ -305,7 +275,7 @@ function isAnyText(node: any): boolean {
 
 function createEntityFacet(
   entity: any,
-  ctx: ApplicabilityContext | RequirementsContext,
+  ctx: SectionContext,
   targetHandle: SectionName,
 ) {
   const { simpleValue, restriction } = parseValueNode(entity?.name)
@@ -328,7 +298,7 @@ function createEntityFacet(
 }
 
 interface FacetCreationInput {
-  ctx: ApplicabilityContext | RequirementsContext
+  ctx: SectionContext
   targetHandle: SectionName
   type: GraphNode["type"]
   data: Record<string, unknown>
@@ -344,14 +314,17 @@ function createFacetWithOptionalRestriction(input: FacetCreationInput) {
     valueNode,
   } = input
 
-  const position = calculateNodePosition(
-    type,
-    targetHandle,
-    ctx.nodes,
-    ctx.edges,
-    ctx.specId,
-    getLayoutConfig(ctx)
-  )
+  // Import appends one spec at a time, applicability first. Every node since
+  // the spec (including each separate restriction) contributes to the spacing.
+  const { baseX, verticalSpacing, groupGap, nodeHeight } = DEFAULT_LAYOUT_CONFIG
+  const emittedCount = ctx.nodes.length - ctx.firstFacetIndex
+  let y = ctx.baseY
+  if (targetHandle === "requirements") {
+    y += emittedCount * verticalSpacing + groupGap
+  } else if (type !== "entity") {
+    y += emittedCount * verticalSpacing
+  }
+  const position = findNonOverlappingPosition({ x: baseX, y }, ctx.nodes, nodeHeight)
 
   const nodeId = createNodeId(ctx.counters, type as keyof IdCounters & string)
   const node: GraphNode = {
@@ -390,12 +363,6 @@ function createFacetWithOptionalRestriction(input: FacetCreationInput) {
     // Only add direct facet → spec edge when there's no restriction
     // (restrictions already create facet → restriction → spec chain)
     addEdge(ctx.edges, ctx.counters, nodeId, ctx.specId, targetHandle)
-  }
-
-  if ("incrementApplicability" in ctx) {
-    ctx.incrementApplicability()
-  } else {
-    ctx.incrementRequirements()
   }
 }
 
@@ -518,15 +485,6 @@ function parseRestriction(restriction: any): RestrictionNodeData | null {
 
   const [first, ...additional] = parts
   return first ? { ...first, ...(additional.length > 0 && { additional }) } : null
-}
-
-function getLayoutConfig(ctx: ApplicabilityContext | RequirementsContext): LayoutConfig {
-  return {
-    ...DEFAULT_LAYOUT_CONFIG,
-    specPosition: ctx.specPosition,
-    baseX: DEFAULT_LAYOUT_CONFIG.baseX,
-    baseY: ctx.baseY,
-  }
 }
 
 function extractDataType(property: any): string | undefined {
