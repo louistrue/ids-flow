@@ -2,7 +2,7 @@
  * Earlier states of the canvas, kept in this browser so that an import or a
  * wrong turn can be taken back later than undo reaches.
  */
-import { fingerprint, specificationContent, type EditorState, type GraphPart } from "./spec-graph"
+import { createSpecificationContentReader, fingerprint, type EditorState, type GraphPart } from "./spec-graph"
 
 const STORAGE_KEY = "idsedit-revisions"
 const MAX_REVISIONS = 20
@@ -94,29 +94,40 @@ export function compareStates(
   current: GraphPart,
   target: GraphPart,
 ): RevisionDiff {
-  const list = ({ nodes, edges }: GraphPart) =>
-    nodes
+  const list = ({ nodes, edges }: GraphPart) => {
+    const content = createSpecificationContentReader(nodes, edges)
+    return nodes
       .filter(node => node.type === "spec")
       .map(node => ({
         name: String((node.data as { name?: string }).name || "Untitled specification"),
-        content: specificationContent(nodes, edges, node),
+        content: content(node),
       }))
-  const left = list(current)
+  }
+  const left = new Set(list(current))
+  const pending = new Set(list(target))
   const diff: RevisionDiff = { added: [], removed: [], changed: [], unchanged: 0 }
 
   // Match by content, then by name. Ids say nothing: importing a file gives them out afresh.
-  const pending = list(target)
   for (const key of ["content", "name"] as const) {
-    for (const spec of [...pending]) {
-      const index = left.findIndex(other => other[key] === spec[key])
-      if (index < 0) continue
-      left.splice(index, 1)
-      pending.splice(pending.indexOf(spec), 1)
+    if (!left.size || !pending.size) break
+    // Build backwards so pop() takes the earliest remaining match for a duplicate.
+    const remaining = [...left].reverse()
+    const matches = new Map<string, typeof remaining>()
+    for (const spec of remaining) {
+      const group = matches.get(spec[key])
+      if (group) group.push(spec)
+      else matches.set(spec[key], [spec])
+    }
+    for (const spec of pending) {
+      const match = matches.get(spec[key])?.pop()
+      if (!match) continue
+      left.delete(match)
+      pending.delete(spec)
       if (key === "content") diff.unchanged++
       else diff.changed.push(spec.name)
     }
   }
-  diff.added = pending.map(spec => spec.name)
-  diff.removed = left.map(spec => spec.name)
+  diff.added = Array.from(pending, spec => spec.name)
+  diff.removed = Array.from(left, spec => spec.name)
   return diff
 }
